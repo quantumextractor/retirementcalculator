@@ -10,6 +10,7 @@ const settings = {
   standard457bLimit: 25500, // includes the City match
   age50CatchUpLimit: 8500, // added to the limit at age 50 and older
   cityMatchPerPaycheck: 230.33,
+  annualAccountFee: 75, // flat plan fee per year; fund fees are separate
 
   // LEOFF 2 pension. The bonus rate is added to the base rate for the
   // service years listed (first and last year included).

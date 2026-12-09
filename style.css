@@ -215,10 +215,16 @@ h1 {
   background: #eaf4eb;
 }
 
-.retirement-plan-status.is-shortfall {
+.retirement-plan-status.is-uncertain {
   border-color: #efdfbf;
   color: #76541b;
   background: #fbf5e8;
+}
+
+.retirement-plan-status.is-shortfall {
+  border-color: #eecbc7;
+  color: #8f3029;
+  background: #fbeeec;
 }
 
 .retirement-recommendation {
@@ -319,13 +325,33 @@ h1 {
 .balance-chart-panel svg {
   display: block;
   width: 100%;
-  height: 190px;
+  height: 208px;
   overflow: visible;
 }
 
 .balance-chart-grid {
   stroke: #e8eeea;
   stroke-width: 1;
+}
+
+.line-swatch {
+  background: #477a60;
+}
+
+.band-swatch,
+.balance-chart-band {
+  background: #d5e3dc;
+  fill: #477a60;
+  fill-opacity: 0.18;
+}
+
+.poor-swatch,
+.balance-chart-poor-line {
+  background: #a63d34;
+  fill: none;
+  stroke: #a63d34;
+  stroke-dasharray: 6 4;
+  stroke-width: 2;
 }
 
 .balance-chart-line {
@@ -403,7 +429,8 @@ h1 {
 
 .income-bar-pension,
 .income-bar-traditional,
-.income-bar-roth {
+.income-bar-roth,
+.income-bar-gap {
   height: 100%;
 }
 
@@ -1025,4 +1052,50 @@ h1 {
 .balance-split {
   color: #7d8983;
   font-size: 9px;
+}
+
+.gap-swatch,
+.income-bar-gap {
+  background: #c0463c;
+}
+
+.market-toggle {
+  display: inline-flex;
+  margin-bottom: 10px;
+  border: 1px solid #cfdcd5;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.market-toggle button {
+  padding: 8px 14px;
+  border: 0;
+  background: #fff;
+  color: #53645d;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.market-toggle button[aria-pressed="true"] {
+  background: #477a60;
+  color: #fff;
+  font-weight: 700;
+}
+
+.income-summary {
+  margin: 0 0 12px;
+  color: #344b40;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.balance-chart-marker {
+  fill: #a63d34;
+}
+
+.balance-chart-marker-label {
+  fill: #a63d34;
+  font-size: 10px;
+  font-weight: 700;
 }

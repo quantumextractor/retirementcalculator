@@ -33,7 +33,13 @@ For 2027, the app uses the department-provided $25,500 annual contribution limit
 
 ## Updating yearly values
 
-Inflation, contribution limits, the City match, pension multipliers, early-retirement reductions and federal tax brackets are in `settings.js`. Edit the numbers there, save, and reload the page. Keep `settings.js` in the same folder as the other files.
+Inflation, contribution limits, the City match, the yearly plan fee, pension multipliers, early-retirement reductions and federal tax brackets are in `settings.js`. Edit the numbers there, save, and reload the page. Keep `settings.js` in the same folder as the other files.
+
+## Market simulations
+
+The app runs 1,000 simulated market histories using the expected return (8% by default) and a yearly standard deviation (15% by default). Each year's return is random and independent, and the expected return is treated as the typical compound rate.
+
+The plan's verdict is based on how many simulations meet the income goal: "On track" at 90 in 100 or more, "Uncertain" from 60, and "At risk" below that. The suggestion is the extra amount per paycheck needed to reach 90 in 100. It is not capped at the contribution limit, and it notes when the total is above it, so a household can count a spouse's 457(b). The City match is counted only once, up to its per-paycheck maximum. The chart shows the typical (middle) result, a poor-market result that 9 in 10 simulations beat, and the middle half of results. The year-by-year view shows one complete simulated history, either a poor one (9 in 10 did better; shown first) or a typical one, with any shortfall in red and the share of all simulations that meet the goal at each age. The chart marks the age the poor-market line reaches $0. A flat yearly plan fee (`annualAccountFee` in `settings.js`) is included; fund expense fees are not. Simulations are illustrations, not predictions.
 
 ## Retirement income plan
 
@@ -45,4 +51,4 @@ The planner estimates the 457(b) withdrawal needed to meet the after-tax income 
 
 The tax estimate uses 2026 federal tax brackets and the standard deduction in today's dollars, based on the [IRS 2026 tax inflation adjustments](https://www.irs.gov/newsroom/irs-releases-tax-inflation-adjustments-for-tax-year-2026-including-amendments-from-the-one-big-beautiful-bill). It excludes state and local taxes, spouse or other household income, Social Security, credits, and special deductions. Married filing jointly uses the joint brackets and standard deduction but does not include any spouse income. The Roth rule for higher earners' catch-up contributions and the larger limit at ages 60–63 are not modeled.
 
-If the goal is not met, the planner estimates an employee contribution per paycheck that may cover it, subject to the configured 2027 employee contribution maximum and City match. Each working year is capped by the age in that year, so the age-50 catch-up counts once the user reaches 50. If the goal remains unmet at that maximum, it reports that instead. These are simplified planning estimates, not tax, investment, or retirement advice; future returns, tax rules, pension adjustments, and actual benefits may differ.
+If the goal is not on track, the planner estimates the extra savings per paycheck that would get it there, as described under Market simulations. These are simplified planning estimates, not tax, investment, or retirement advice; future returns, tax rules, pension adjustments, and actual benefits may differ.

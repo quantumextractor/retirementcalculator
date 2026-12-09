@@ -5,6 +5,7 @@ const {
   standard457bLimit,
   age50CatchUpLimit,
   cityMatchPerPaycheck,
+  annualAccountFee,
   baseMultiplier,
   bonusMultiplier,
   bonusFirstServiceYear,
@@ -60,7 +61,19 @@ const desiredMonthlyIncomeInput = document.querySelector(
   "#desired-monthly-income",
 );
 const filingStatusInput = document.querySelector("#filing-status");
+const volatilityInput = document.querySelector("#return-volatility");
+const savingsRange = document.querySelector("#savings-range");
+// Share of simulated markets that must meet the goal for each verdict.
+const onTrackShare = 0.9;
+const uncertainShare = 0.6;
+// Per paycheck. The savings suggestion stops looking past this.
+const largestSearchedContribution = 50000;
+const simulationRuns = 1000;
+const marketViewButtons = document.querySelectorAll("[data-market]");
+const incomeSummary = document.querySelector("#income-summary");
+const projectionAssumption = document.querySelector("#projection-assumption");
 const savingsInputs = [
+  volatilityInput,
   traditionalBalanceInput,
   rothBalanceInput,
   traditionalContributionInput,
@@ -104,6 +117,7 @@ document.querySelectorAll("[data-constant]").forEach((element) => {
     "inflation-rate": inflationLabel,
     "tax-year": taxTableYear,
     "city-match": formatCurrency(cityMatchPerPaycheck, 2),
+    "account-fee": formatCurrency(annualAccountFee),
     "paychecks": paychecksPerYear,
     "base-rate": toPercent(baseMultiplier),
     "bonus-total-rate": toPercent(baseMultiplier + bonusMultiplier),
@@ -241,20 +255,19 @@ function getRequiredSavingsWithdrawal(
     getWithdrawal(amount, pensionIncome, accounts, filingStatus).netIncome;
   if (netAt(0) >= desiredNetIncome) return 0;
 
-  let low = 0;
-  let high = accounts.traditional + accounts.roth;
-  if (netAt(high) < desiredNetIncome) return high;
+  const available = accounts.traditional + accounts.roth;
+  if (netAt(available) <= desiredNetIncome) return available;
 
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    const midpoint = (low + high) / 2;
-    if (netAt(midpoint) >= desiredNetIncome) {
-      high = midpoint;
-    } else {
-      low = midpoint;
-    }
+  // Tax takes at most 37% of each added dollar, so adding the remaining gap
+  // each time closes it quickly without overshooting.
+  let amount = 0;
+  let gap = desiredNetIncome - netAt(amount);
+  while (gap > 0.1) {
+    amount = Math.min(amount + gap, available);
+    gap = desiredNetIncome - netAt(amount);
   }
 
-  return high;
+  return amount;
 }
 
 function simulateRetirementIncome(
@@ -270,6 +283,7 @@ function simulateRetirementIncome(
   let traditionalBalance = savings.traditional.balance;
   let rothBalance = savings.roth.balance;
   let rothBasis = savings.roth.basis;
+  const returnForAge = toReturnForAge(realReturn);
   const qualifiedAge = Math.max(
     rothQualifiedAge,
     currentAge + rothHoldingYears,
@@ -277,8 +291,10 @@ function simulateRetirementIncome(
   const rows = [];
 
   for (let age = retirementAge; age <= planThroughAge; age += 1) {
-    traditionalBalance *= 1 + realReturn;
-    rothBalance *= 1 + realReturn;
+    [traditionalBalance, rothBalance] = chargeAccountFee(
+      traditionalBalance * (1 + returnForAge(age)),
+      rothBalance * (1 + returnForAge(age)),
+    );
     // Contributions don't grow with inflation, so shrink them in today's dollars.
     rothBasis /= 1 + inflationRate;
     const pensionIncome =
@@ -363,6 +379,81 @@ function getRetirementIncomeScenario({
   return { savings, projection };
 }
 
+function chargeAccountFee(traditional, roth) {
+  const fromTraditional = Math.min(annualAccountFee, traditional);
+  const fromRoth = Math.min(annualAccountFee - fromTraditional, roth);
+  return [traditional - fromTraditional, roth - fromRoth];
+}
+
+function toReturnForAge(rate) {
+  return typeof rate === "function" ? rate : () => rate;
+}
+
+// Random yearly real returns for many possible market histories. The expected
+// return is the typical (median) compound rate, so the single-line projection
+// sits near the middle. A fixed seed keeps results the same between clicks.
+function createReturnPaths(nominalReturn, volatility, currentAge, lastAge) {
+  let seed = 20270108;
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    value ^= value + Math.imul(value ^ (value >>> 7), 61 | value);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+  const randomNormal = () =>
+    Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+  const typical = Math.log(1 + getRealReturn(nominalReturn));
+  const spread = volatility / (1 + nominalReturn);
+
+  return Array.from({ length: simulationRuns }, () => {
+    const returns = Array.from(
+      { length: lastAge - currentAge + 1 },
+      () => Math.exp(typical + spread * randomNormal()) - 1,
+    );
+    return (age) => returns[age - currentAge];
+  });
+}
+
+// The value that the given fraction of results fall below.
+function getPercentile(values, fraction) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.round(fraction * (sorted.length - 1))];
+}
+
+// "Poor" means 9 in 10 simulated markets did better.
+function getMarketSummary(values) {
+  return {
+    poor: getPercentile(values, 0.1),
+    low: getPercentile(values, 0.25),
+    typical: getPercentile(values, 0.5),
+    high: getPercentile(values, 0.75),
+  };
+}
+
+// The age savings run out, or Infinity if they last.
+function getDepletionAge(scenario) {
+  const row = scenario.projection.rows.find((item) => item.balance < 1);
+  return row ? row.age : Infinity;
+}
+
+// One complete simulated history, so each year's amounts add up. Histories are
+// ranked by when savings run out, then by what is left; this matches the
+// chart's lines on the age they reach $0.
+function pickHistory(simulations, fraction) {
+  const endingBalance = ({ projection }) =>
+    projection.rows[projection.rows.length - 1].balance;
+  const ranked = [...simulations].sort((a, b) =>
+    (getDepletionAge(a) === getDepletionAge(b)
+      ? endingBalance(a) - endingBalance(b)
+      : getDepletionAge(a) - getDepletionAge(b)));
+  return ranked[Math.round(fraction * (ranked.length - 1))].projection.rows;
+}
+
+// Never rounds up to a verdict that wasn't reached, or a partial result to 0.
+function formatShare(share) {
+  return share > 0 && share < 0.01 ? "fewer than 1" : Math.floor(share * 100);
+}
+
 // All amounts are in today's dollars. The City match goes to Traditional.
 function getProjectedSavings(
   startingAccounts,
@@ -371,11 +462,7 @@ function getProjectedSavings(
   currentAge,
   retirementAge,
 ) {
-  const paycheckRate = (1 + realRate) ** (1 / paychecksPerYear) - 1;
-  // Value at year end of $1 deposited every paycheck during that year.
-  const yearlyFactor = paycheckRate === 0
-    ? paychecksPerYear
-    : realRate / paycheckRate;
+  const returnForAge = toReturnForAge(realRate);
   const createAccount = ({ balance, past }) =>
     ({ balance, starting: balance, past, own: 0, city: 0 });
   const traditional = createAccount(startingAccounts.traditional);
@@ -389,11 +476,21 @@ function getProjectedSavings(
     const city = getCityContribution(
       contribution.traditional + contribution.roth,
     );
+    const yearRate = returnForAge(age);
+    const paycheckRate = (1 + yearRate) ** (1 / paychecksPerYear) - 1;
+    // Value at year end of $1 deposited every paycheck during that year.
+    const yearlyFactor = paycheckRate === 0
+      ? paychecksPerYear
+      : yearRate / paycheckRate;
     traditional.balance =
-      traditional.balance * (1 + realRate) +
+      traditional.balance * (1 + yearRate) +
       (contribution.traditional + city) * yearlyFactor;
     roth.balance =
-      roth.balance * (1 + realRate) + contribution.roth * yearlyFactor;
+      roth.balance * (1 + yearRate) + contribution.roth * yearlyFactor;
+    [traditional.balance, roth.balance] = chargeAccountFee(
+      traditional.balance,
+      roth.balance,
+    );
     traditional.own += contribution.traditional * paychecksPerYear;
     traditional.city += city * paychecksPerYear;
     roth.own += contribution.roth * paychecksPerYear;
@@ -445,7 +542,7 @@ function updateSavingsContributionGuidance() {
   if (getAnnualContribution(employeeContribution) <= annualLimit) return;
 
   savingsLimitWarning.textContent =
-    `This amount plus the City match exceeds the ${contributionLimitYear} annual limit for ${paychecksPerYear} paychecks.`;
+    `This amount plus the City match exceeds your ${contributionLimitYear} annual limit for ${paychecksPerYear} paychecks. That is fine if part of it is a spouse's savings.`;
   savingsLimitWarning.hidden = false;
 }
 
@@ -680,10 +777,71 @@ savingsForm.addEventListener("submit", (event) => {
     `${formatCurrency(annualContribution, 2)} per year (${paychecksPerYear} checks)`;
 
   renderSavingsBreakdown(savings);
+  const summary = getMarketSummary(
+    createReturnPaths(
+      nominalReturn,
+      Number(volatilityInput.value) / 100,
+      Number(currentAgeInput.value),
+      Number(plannedAgeInput.value),
+    ).map((returnForAge) =>
+      getProjectedSavings(
+        getStartingAccounts(),
+        () => contribution,
+        returnForAge,
+        Number(currentAgeInput.value),
+        Number(plannedAgeInput.value),
+      ).balance),
+  );
+  savingsRange.textContent =
+    `Poor market: ${formatCurrency(summary.poor)} (9 in 10 simulations did better). Middle half: ${formatCurrency(summary.low)} to ${formatCurrency(summary.high)}.`;
 
   savingsResults.hidden = false;
   setStale(savingsResults, false);
   savingsResults.scrollIntoView({ behavior: "smooth", block: "nearest" });
+});
+
+let incomeData = null;
+let marketView = "poor";
+
+function describeIncome(rows, desiredNetIncome, marketName) {
+  const last = rows[rows.length - 1];
+  const firstShort = rows.find((row) => row.shortfall >= 0.5);
+  if (!firstShort) {
+    return `In a ${marketName} market, your goal is met every year through age ${last.age}, with ${formatCurrency(last.balance)} left.`;
+  }
+  const monthlyGoal = formatCurrency(desiredNetIncome / 12);
+  const start = firstShort.balance < 1
+    ? `In a ${marketName} market, your savings run out at age ${firstShort.age}.`
+    : `In a ${marketName} market, your income first falls short at age ${firstShort.age}.`;
+  return `${start} At age ${last.age} you would have about ${formatCurrency(last.netIncome / 12)} of your ${monthlyGoal} monthly goal.`;
+}
+
+function renderIncomeView() {
+  marketViewButtons.forEach((button) => {
+    button.setAttribute(
+      "aria-pressed",
+      String(button.dataset.market === marketView),
+    );
+  });
+  if (!incomeData) return;
+
+  const rows = incomeData[marketView];
+  incomeSummary.textContent = describeIncome(
+    rows,
+    incomeData.desiredNetIncome,
+    marketView,
+  );
+  projectionAssumption.textContent = marketView === "poor"
+    ? "One simulated history that 9 in 10 others beat. Yearly amounts in today’s dollars."
+    : "One middle-of-the-road simulated history: half did better, half worse. Yearly amounts in today’s dollars.";
+  renderRetirementProjection(rows, incomeData.metShares);
+}
+
+marketViewButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    marketView = button.dataset.market;
+    renderIncomeView();
+  });
 });
 
 function renderSavingsBreakdown({ traditional, roth }) {
@@ -704,7 +862,7 @@ function renderSavingsBreakdown({ traditional, roth }) {
   rows.push(
     ["Your new contributions", (account) => account.own],
     ["City contributions", (account) => account.city],
-    ["Future growth", (account) => account.growth],
+    ["Future growth after fees", (account) => account.growth],
     ["Total at retirement", (account) => account.balance],
   );
 
@@ -725,15 +883,16 @@ function renderSavingsBreakdown({ traditional, roth }) {
   }));
 }
 
-function renderRetirementProjection(rows) {
+function renderRetirementProjection(rows, metShares) {
   const maxGrossIncome = Math.max(
     1,
     ...rows.map((row) =>
-      row.pensionIncome + row.traditionalWithdrawal + row.rothWithdrawal),
+      row.pensionIncome + row.traditionalWithdrawal + row.rothWithdrawal +
+      row.shortfall),
   );
   const fragment = document.createDocumentFragment();
 
-  rows.forEach((row) => {
+  rows.forEach((row, rowIndex) => {
     const tableRow = document.createElement("tr");
     const ageCell = document.createElement("th");
     ageCell.scope = "row";
@@ -749,6 +908,7 @@ function renderRetirementProjection(rows) {
       ["income-bar-pension", row.pensionIncome],
       ["income-bar-traditional", row.traditionalWithdrawal],
       ["income-bar-roth", row.rothWithdrawal],
+      ["income-bar-gap", row.shortfall < 0.5 ? 0 : row.shortfall],
     ].forEach(([className, amount]) => {
       const bar = document.createElement("span");
       bar.className = className;
@@ -785,6 +945,10 @@ function renderRetirementProjection(rows) {
       tableRow.append(cell);
     });
 
+    const oddsCell = document.createElement("td");
+    oddsCell.textContent = `${formatShare(metShares[rowIndex])} of 100`;
+    tableRow.append(oddsCell);
+
     fragment.append(tableRow);
   });
 
@@ -796,8 +960,8 @@ let chartData = null;
 function renderBalanceChart() {
   const width = retirementBalanceChart.clientWidth;
   if (!chartData || !width) return;
-  const { startingBalance, rows } = chartData;
-  const balances = [startingBalance, ...rows.map((row) => row.balance)];
+  const { rows, summaries } = chartData;
+  const balances = summaries.map((summary) => summary.typical);
   const namespace = "http://www.w3.org/2000/svg";
   const createSvgElement = (name, attributes, text = "") => {
     const element = document.createElementNS(namespace, name);
@@ -808,7 +972,11 @@ function renderBalanceChart() {
     return element;
   };
   const plot = { left: 48, right: width - 8, top: 14, bottom: 164 };
-  const maxBalance = Math.max(1000, ...balances);
+  // The best markets can dwarf the expected line, so limit the chart's height.
+  const typicalMax = Math.max(1000, ...balances, summaries[0].high);
+  const bandMax = Math.max(...summaries.map((summary) => summary.high));
+  const maxBalance = Math.max(typicalMax, Math.min(bandMax, typicalMax * 2));
+  const isClipped = bandMax > maxBalance;
   const x = (index) =>
     plot.left +
     (index / (balances.length - 1)) * (plot.right - plot.left);
@@ -817,7 +985,7 @@ function renderBalanceChart() {
     ((maxBalance - balance) / maxBalance) * (plot.bottom - plot.top);
 
   retirementBalanceChart.replaceChildren();
-  retirementBalanceChart.setAttribute("viewBox", `0 0 ${width} 190`);
+  retirementBalanceChart.setAttribute("viewBox", `0 0 ${width} 208`);
   retirementBalanceChart.setAttribute(
     "aria-describedby",
     "balance-chart-description",
@@ -826,7 +994,7 @@ function renderBalanceChart() {
     createSvgElement(
       "desc",
       { id: "balance-chart-description" },
-      `Balance in today's dollars starts at ${formatCurrency(startingBalance)} at age ${rows[0].age} and ends at ${formatCurrency(balances[balances.length - 1])} after age ${rows[rows.length - 1].age}.`,
+      `Balance in today's dollars. At age ${rows[0].age}: typically ${formatCurrency(balances[0])}, or ${formatCurrency(summaries[0].poor)} in a poor market. After age ${rows[rows.length - 1].age}: typically ${formatCurrency(balances[balances.length - 1])}, or ${formatCurrency(summaries[summaries.length - 1].poor)} in a poor market.`,
     ),
   );
 
@@ -849,7 +1017,8 @@ function renderBalanceChart() {
           class: "balance-chart-label",
           "text-anchor": "end",
         },
-        formatCompactCurrency(balance),
+        formatCompactCurrency(balance) +
+          (isClipped && fraction === 1 ? "+" : ""),
       ),
     );
   });
@@ -857,7 +1026,43 @@ function renderBalanceChart() {
   const points = balances
     .map((balance, index) => `${x(index)},${y(balance)}`)
     .join(" ");
+  const toPoints = (values) =>
+    values.map((value, index) =>
+      `${x(index)},${y(Math.min(value, maxBalance))}`);
+  const bandOutline = [
+    ...toPoints(summaries.map((summary) => summary.high)),
+    ...toPoints(summaries.map((summary) => summary.low)).reverse(),
+  ].join(" ");
+  const emptyIndex = summaries.findIndex((summary) => summary.poor < 1);
+  const marker = emptyIndex > 0
+    ? [
+        createSvgElement("circle", {
+          cx: x(emptyIndex),
+          cy: y(0),
+          r: 4,
+          class: "balance-chart-marker",
+        }),
+        createSvgElement(
+          "text",
+          {
+            x: x(emptyIndex),
+            y: y(0) + 17,
+            class: "balance-chart-marker-label",
+            "text-anchor": x(emptyIndex) > width / 2 ? "end" : "start",
+          },
+          `Poor market: $0 at age ${rows[emptyIndex - 1].age}`,
+        ),
+      ]
+    : [];
   retirementBalanceChart.append(
+    createSvgElement("polygon", {
+      points: bandOutline,
+      class: "balance-chart-band",
+    }),
+    createSvgElement("polyline", {
+      points: toPoints(summaries.map((summary) => summary.poor)).join(" "),
+      class: "balance-chart-poor-line",
+    }),
     createSvgElement("polyline", {
       points,
       class: "balance-chart-line",
@@ -866,17 +1071,18 @@ function renderBalanceChart() {
       "text",
       {
         x: plot.left,
-        y: plot.bottom + 25,
+        y: plot.bottom + 36,
         class: "balance-chart-label",
         "text-anchor": "start",
       },
       `Age ${rows[0].age}`,
     ),
+    ...marker,
     createSvgElement(
       "text",
       {
         x: plot.right,
-        y: plot.bottom + 25,
+        y: plot.bottom + 36,
         class: "balance-chart-label",
         "text-anchor": "end",
       },
@@ -896,8 +1102,8 @@ function formatCompactCurrency(amount) {
 }
 
 function updateRetirementRecommendation({
-  currentScenario,
-  createScenario,
+  share,
+  meetsTarget,
   contribution,
   currentAge,
   retirementAge,
@@ -915,70 +1121,76 @@ function updateRetirementRecommendation({
   const annualLimit = getAnnualLimit(currentAge);
   const currentTotalAnnualContribution =
     getAnnualContribution(employeeContribution);
-  const exceedsLimit = currentTotalAnnualContribution > annualLimit;
-  retirementPlanStatus.className = "retirement-plan-status";
+  const target = formatShare(onTrackShare);
 
-  if (currentScenario.projection.enough) {
-    retirementPlanStatus.classList.add("is-funded");
-    retirementPlanStatus.textContent =
-      `Projected income meets your goal through age ${planThroughAge}.`;
-    retirementRecommendation.textContent = exceedsLimit
-      ? `This projection uses a contribution above the ${contributionLimitYear} limit. The current input plus the City match totals ${formatCurrency(currentTotalAnnualContribution)} per year; the limit is ${formatCurrency(annualLimit)}.`
-      : "Based on these assumptions, the projected pension and 457(b) withdrawals cover your income goal.";
-    return;
-  }
-
-  retirementPlanStatus.classList.add("is-shortfall");
+  const [verdict, className] = share >= onTrackShare
+    ? ["On track", "is-funded"]
+    : share >= uncertainShare
+      ? ["Uncertain", "is-uncertain"]
+      : ["At risk", "is-shortfall"];
+  retirementPlanStatus.className = `retirement-plan-status ${className}`;
   retirementPlanStatus.textContent =
-    `The projection shows years when income falls below your goal through age ${planThroughAge}.`;
+    `${verdict}: your goal is met through age ${planThroughAge} in ${formatShare(share)} of 100 simulated markets.`;
 
-  // Each working year is capped at that age's limit, so catch-up room counts
-  // from age 50 even if the user is younger today.
-  const currentMax = getMaxEmployeeContribution(currentAge);
-  const maxEmployeeContribution = getMaxEmployeeContribution(
-    Math.max(currentAge, retirementAge - 1),
-  );
-  const createCappedScenario = (target) =>
-    createScenario((age) =>
-      splitContribution(Math.min(target, getMaxEmployeeContribution(age))));
-  const catchUpApplies = maxEmployeeContribution > currentMax;
-  const maxDescription = catchUpApplies
-    ? `${formatCurrency(currentMax, 2)} per paycheck before age 50 and ${formatCurrency(maxEmployeeContribution, 2)} from age 50`
-    : `${formatCurrency(maxEmployeeContribution, 2)} per paycheck`;
-  const maxContributionScenario =
-    createCappedScenario(maxEmployeeContribution);
-  if (!maxContributionScenario.projection.enough) {
+  if (share >= onTrackShare) {
     retirementRecommendation.textContent =
-      `The goal is not fully covered even at the ${contributionLimitYear} maximum employee contribution of ${maxDescription}, including the City match.`;
+      currentTotalAnnualContribution > annualLimit
+        ? `This projection uses a contribution above the ${contributionLimitYear} limit. The current input plus the City match totals ${formatCurrency(currentTotalAnnualContribution)} per year; the limit is ${formatCurrency(annualLimit)}.`
+        : `Your current contributions reach the target of ${target} in 100.`;
     return;
   }
 
-  let low = Math.min(employeeContribution, maxEmployeeContribution);
-  let high = maxEmployeeContribution;
-  for (let attempt = 0; attempt < 40; attempt += 1) {
+  if (retirementAge <= currentAge) {
+    retirementRecommendation.textContent =
+      "There are no paychecks left before your planned age, so extra savings can't be projected.";
+    return;
+  }
+
+  // The search ignores the contribution limit, so household savings such as a
+  // spouse's 457(b) can cover the part above it.
+  const reachesTarget = (total) =>
+    meetsTarget(() => splitContribution(total));
+  let low = employeeContribution;
+  let high = Math.max(employeeContribution * 2, 500);
+  while (!reachesTarget(high)) {
+    if (high >= largestSearchedContribution) {
+      retirementRecommendation.textContent =
+        `Saving more from each paycheck is not enough to reach ${target} in 100. A lower income goal or a later retirement age would improve the odds.`;
+      return;
+    }
+    low = high;
+    high *= 2;
+  }
+  // Stop once the answer is known to within five dollars.
+  while (high - low > 5) {
     const midpoint = (low + high) / 2;
-    if (createCappedScenario(midpoint).projection.enough) {
+    if (reachesTarget(midpoint)) {
       high = midpoint;
     } else {
       low = midpoint;
     }
   }
 
-  const recommendedContribution = Math.min(
-    maxEmployeeContribution,
-    Math.ceil(high * 100) / 100,
-  );
-  const increase = Math.max(0, recommendedContribution - employeeContribution);
+  const extra = Math.ceil((high - employeeContribution) / 5) * 5;
+  const total = employeeContribution + extra;
   retirementRecommendation.textContent =
-    `Estimated employee contribution to meet the goal: about ${formatCurrency(recommendedContribution, 2)} per paycheck, or ${formatCurrency(increase, 2)} more than entered. This is only an estimate and remains within the ${contributionLimitYear} limit.`;
+    `To reach ${target} in 100, save an extra ${formatCurrency(extra, 2)} per paycheck, for a total of ${formatCurrency(total, 2)}.`;
   if (rothShare > 0) {
-    const roth = Math.round(recommendedContribution * rothShare * 100) / 100;
+    const roth = Math.round(total * rothShare * 100) / 100;
     retirementRecommendation.textContent +=
-      ` Keeping your current mix, that is ${formatCurrency(recommendedContribution - roth, 2)} Traditional and ${formatCurrency(roth, 2)} Roth. Roth dollars are taxed now, so they lower take-home pay more.`;
+      ` Keeping your current mix, that total is ${formatCurrency(total - roth, 2)} Traditional and ${formatCurrency(roth, 2)} Roth. Roth dollars are taxed now, so they lower take-home pay more.`;
   }
-  if (catchUpApplies && recommendedContribution > currentMax) {
+  // The limit that applies now, and the higher one once catch-up starts.
+  const currentMax = getMaxEmployeeContribution(currentAge);
+  const laterMax = getMaxEmployeeContribution(
+    Math.max(currentAge, retirementAge - 1),
+  );
+  if (total > currentMax) {
+    const laterText = laterMax > currentMax
+      ? ` (${formatCurrency(laterMax, 2)} from age 50)`
+      : "";
     retirementRecommendation.textContent +=
-      ` Before age 50 the limit is ${formatCurrency(currentMax, 2)}, so this assumes you contribute that until 50 and the higher amount afterward.`;
+      ` Your own 457(b) limit is ${formatCurrency(currentMax, 2)} per paycheck${laterText}. Anything above that has to be saved elsewhere, such as a spouse's 457(b).`;
   }
 }
 
@@ -1001,37 +1213,76 @@ retirementForm.addEventListener("submit", (event) => {
   const desiredNetIncome = Number(desiredMonthlyIncomeInput.value) * 12;
   const contribution = getEnteredContribution();
   const startingAccounts = getStartingAccounts();
-  const realReturn = getRealReturn(Number(returnRateInput.value) / 100);
   const pensionEstimate = getPensionEstimate(
     hireAge,
     currentAge,
     plannedAge,
     fas,
   );
-  const createScenario = (contributionForAge) =>
-    getRetirementIncomeScenario({
-      startingAccounts,
-      contributionForAge,
-      currentAge,
-      realReturn,
-      pensionEstimate,
-      desiredNetIncome,
-      filingStatus: filingStatusInput.value,
-      retirementAge: plannedAge,
-      planThroughAge,
-    });
-  const currentScenario = createScenario(() => contribution);
+  const scenarioInputs = {
+    startingAccounts,
+    currentAge,
+    pensionEstimate,
+    desiredNetIncome,
+    filingStatus: filingStatusInput.value,
+    retirementAge: plannedAge,
+    planThroughAge,
+  };
+  // The same simulated markets are reused for every contribution amount.
+  const returnPaths = createReturnPaths(
+    Number(returnRateInput.value) / 100,
+    Number(volatilityInput.value) / 100,
+    currentAge,
+    planThroughAge,
+  );
+  const simulate = (contributionForAge) =>
+    returnPaths.map((returnForAge) =>
+      getRetirementIncomeScenario({
+        ...scenarioInputs,
+        contributionForAge,
+        realReturn: returnForAge,
+      }));
+  const getSuccessShare = (simulations) =>
+    simulations.filter(({ projection }) => projection.enough).length /
+    simulations.length;
+  const meetsTarget = (contributionForAge) => {
+    let failuresAllowed = Math.floor(
+      returnPaths.length * (1 - onTrackShare) + 1e-9,
+    );
+    return returnPaths.every((returnForAge) =>
+      getRetirementIncomeScenario({
+        ...scenarioInputs,
+        contributionForAge,
+        realReturn: returnForAge,
+      }).projection.enough || failuresAllowed-- > 0);
+  };
+
+  const simulations = simulate(() => contribution);
+  const summaries = [
+    getMarketSummary(simulations.map(({ savings }) => savings.balance)),
+    ...simulations[0].projection.rows.map((_, index) =>
+      getMarketSummary(simulations.map(({ projection }) =>
+        projection.rows[index].balance))),
+  ];
 
   document.querySelector("#retirement-income-goal").textContent =
     `${formatCurrency(desiredNetIncome / 12)} per month`;
   document.querySelector("#retirement-balance-at-retirement").textContent =
-    formatCurrency(currentScenario.savings.balance);
+    formatCurrency(summaries[0].typical);
   document.querySelector("#retirement-planning-period").textContent =
     `Ages ${plannedAge}–${planThroughAge} (${planThroughAge - plannedAge + 1} years)`;
-  renderRetirementProjection(currentScenario.projection.rows);
+  incomeData = {
+    desiredNetIncome,
+    poor: pickHistory(simulations, 0.1),
+    typical: pickHistory(simulations, 0.5),
+    metShares: simulations[0].projection.rows.map((_, index) =>
+      simulations.filter(({ projection }) =>
+        projection.rows[index].shortfall < 0.5).length / simulations.length),
+  };
+  renderIncomeView();
   updateRetirementRecommendation({
-    currentScenario,
-    createScenario,
+    share: getSuccessShare(simulations),
+    meetsTarget,
     contribution,
     currentAge,
     retirementAge: plannedAge,
@@ -1042,8 +1293,8 @@ retirementForm.addEventListener("submit", (event) => {
   retirementResults.hidden = false;
   setStale(retirementResults, false);
   chartData = {
-    startingBalance: currentScenario.savings.balance,
-    rows: currentScenario.projection.rows,
+    rows: simulations[0].projection.rows,
+    summaries,
   };
   renderBalanceChart();
   retirementResults.scrollIntoView({ behavior: "smooth", block: "nearest" });

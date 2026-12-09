@@ -330,12 +330,31 @@
                   min="0"
                   max="100"
                   step="0.1"
-                  value="10"
+                  value="8"
                   required
                   inputmode="decimal"
                 >
                 <span class="input-suffix">%</span>
               </div>
+            </div>
+
+            <div class="field">
+              <label for="return-volatility">Market swings (standard deviation)</label>
+              <div class="input-wrap">
+                <input
+                  id="return-volatility"
+                  name="returnVolatility"
+                  type="number"
+                  min="0"
+                  max="40"
+                  step="0.5"
+                  value="15"
+                  required
+                  inputmode="decimal"
+                >
+                <span class="input-suffix">%</span>
+              </div>
+              <p class="field-hint">Roughly 15% for mostly stocks, 10% for a stock and bond mix.</p>
             </div>
           </div>
 
@@ -358,6 +377,7 @@
           </div>
           <p id="savings-amount" class="monthly-benefit" aria-live="polite"></p>
           <p id="savings-amount-caption" class="annual-benefit"></p>
+          <p id="savings-range" class="annual-benefit"></p>
           <div class="result-divider"></div>
           <div class="account-table-wrap">
             <table class="projection-table account-table">
@@ -455,7 +475,7 @@
               <div class="input-wrap">
                 <select id="filing-status" name="filingStatus">
                   <option value="single">Single</option>
-                  <option value="joint">Married filing jointly</option>
+                  <option value="joint" selected>Married filing jointly</option>
                 </select>
               </div>
             </div>
@@ -504,7 +524,7 @@
               <dd id="retirement-income-goal"></dd>
             </div>
             <div>
-              <dt>457(b) balance at retirement</dt>
+              <dt>Typical 457(b) balance at retirement</dt>
               <dd id="retirement-balance-at-retirement"></dd>
             </div>
             <div>
@@ -514,16 +534,27 @@
           </dl>
 
           <div class="projection-heading">
-            <h4>Year-by-year projection</h4>
-            <p>All amounts are shown in today’s dollars.</p>
+            <h4>Where your income comes from</h4>
+            <p id="projection-assumption"></p>
           </div>
+          <div class="market-toggle" role="group" aria-label="Market shown">
+            <button type="button" data-market="poor" aria-pressed="true">Poor market</button>
+            <button type="button" data-market="typical" aria-pressed="false">Typical market</button>
+          </div>
+          <p id="income-summary" class="income-summary" role="status"></p>
           <ul class="projection-legend" aria-label="Income sources">
             <li><span class="legend-swatch pension-swatch"></span>LEOFF 2 pension</li>
             <li><span class="legend-swatch traditional-swatch"></span>Traditional 457(b)</li>
             <li><span class="legend-swatch roth-swatch"></span>Roth 457(b)</li>
+            <li><span class="legend-swatch gap-swatch"></span>Short of goal</li>
           </ul>
           <div class="balance-chart-panel">
             <h4 id="balance-chart-title">457(b) balance remaining</h4>
+            <ul class="projection-legend" aria-label="Chart key">
+              <li><span class="legend-swatch line-swatch"></span>Typical market</li>
+              <li><span class="legend-swatch poor-swatch"></span>Poor market (9 in 10 do better)</li>
+              <li><span class="legend-swatch band-swatch"></span>Middle half of markets</li>
+            </ul>
             <svg
               id="retirement-balance-chart"
               role="img"
@@ -545,13 +576,14 @@
                   <th scope="col">After-tax income</th>
                   <th scope="col">457(b) balance</th>
                   <th scope="col">Income gap</th>
+                  <th scope="col">Goal met</th>
                 </tr>
               </thead>
               <tbody id="retirement-plan-rows"></tbody>
             </table>
           </div>
           <p class="retirement-disclaimer">
-            Planning estimate only. Uses <span data-constant="tax-year"></span> federal tax brackets and the standard deduction in today’s dollars.
+            Planning estimate only. The verdict and suggested contribution come from simulated markets; the year-by-year view shows one simulated history, and “Goal met” counts all of them at that age. A yearly plan fee of <span data-constant="account-fee"></span> is included, but fund expense fees are not. Uses <span data-constant="tax-year"></span> federal tax brackets and the standard deduction in today’s dollars.
             Withdraws Traditional money first, then Roth. Pension and Traditional withdrawals are taxed. Roth withdrawals
             are tax-free from age 60 (at least five years from today); before that, the growth portion is taxed. Assumes pension income keeps pace
             with inflation after payments begin. It excludes state and local taxes, other household income,
