@@ -21,6 +21,12 @@ const settings = {
     returnReduction: 0.015,
   },
 
+  // VEBA medical account: yearly amount going in while employed.
+  veba: {
+    // By filing status. Includes the $500 bonus for the yearly physical.
+    yearlyContribution: { single: 3500, joint: 7000 },
+  },
+
   // LEOFF 2 pension. The bonus rate is added to the base rate for the
   // service years listed (first and last year included).
   baseMultiplier: 0.02,

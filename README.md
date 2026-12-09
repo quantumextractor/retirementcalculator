@@ -41,6 +41,10 @@ The app opens in Simple mode, which asks for a Traditional 457(b) balance and pe
 
 By default, over the last 10 years before leaving service the yearly market swing eases from 15% to 10% and the expected return drops by 1.5 points, then both stay there through retirement. These values are in `glidePath` in `settings.js`. Advanced users can turn this off.
 
+## VEBA
+
+Advanced mode can count a VEBA medical account once monthly medical costs are entered. The app adds $3,500 a year (single) or $7,000 (married filing jointly), (including the $500 physical bonus) until the user leaves service, plus any one-time deposit entered. Amounts are treated as keeping pace with inflation. The VEBA is invested like the 457(b), with the same simulated markets and safer-investment shift. In retirement, medical costs are part of the income goal. When the after-tax pension doesn't cover the goal, the VEBA pays toward medical costs first, tax-free, before any 457(b) withdrawal. It is not drawn in years the pension already covers the goal. No VEBA fees are modeled. These amounts are in `settings.js`; confirm them with the plan.
+
 ## Market simulations
 
 The app runs 1,000 simulated market histories using the expected return (8% by default) and a yearly standard deviation (15% by default). Each year's return is random and independent, and the expected return is treated as the typical compound rate.

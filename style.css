@@ -430,6 +430,7 @@ h1 {
 .income-bar-pension,
 .income-bar-traditional,
 .income-bar-roth,
+.income-bar-veba,
 .income-bar-gap {
   height: 100%;
 }
@@ -1116,4 +1117,9 @@ body[data-mode="simple"] .advanced-only {
 
 .projection-legend li[hidden] {
   display: none;
+}
+
+.veba-swatch,
+.income-bar-veba {
+  background: #8a6aa8;
 }

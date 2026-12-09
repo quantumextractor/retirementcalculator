@@ -7,6 +7,7 @@ const {
   cityMatchPerPaycheck,
   annualAccountFee,
   glidePath,
+  veba: vebaSettings,
   baseMultiplier,
   bonusMultiplier,
   bonusFirstServiceYear,
@@ -79,6 +80,10 @@ const modeNote = document.querySelector("#mode-note");
 const rothIgnoredNote = document.querySelector("#roth-ignored-note");
 // Simple mode is the starting view.
 let mode = "simple";
+const vebaBalanceInput = document.querySelector("#veba-balance");
+const vebaDepositInput = document.querySelector("#veba-deposit");
+const medicalCostInput = document.querySelector("#medical-cost");
+const vebaNote = document.querySelector("#veba-note");
 const savingsInputs = [
   glidePathInput,
   volatilityInput,
@@ -287,7 +292,9 @@ function simulateRetirementIncome(
   retirementAge,
   planThroughAge,
   realReturn,
+  medicalCost,
 ) {
+  let vebaBalance = savings.veba;
   let traditionalBalance = savings.traditional.balance;
   let rothBalance = savings.roth.balance;
   let rothBasis = savings.roth.basis;
@@ -309,6 +316,17 @@ function simulateRetirementIncome(
       pensionEstimate.eligible && age >= pensionEstimate.collectionAge
         ? pensionEstimate.annualBenefit
         : 0;
+    vebaBalance *= 1 + returnForAge(age);
+    // Only draw what the pension doesn't already cover, so the rest keeps growing.
+    const pensionGap = Math.max(
+      desiredNetIncome -
+        (pensionIncome - getFederalIncomeTax(pensionIncome, filingStatus)),
+      0,
+    );
+    const vebaPayment = Math.min(medicalCost, pensionGap, vebaBalance);
+    vebaBalance -= vebaPayment;
+    // What the pension and 457(b) still have to provide after the VEBA.
+    const remainingGoal = desiredNetIncome - vebaPayment;
     const accounts = {
       traditional: traditionalBalance,
       roth: rothBalance,
@@ -320,7 +338,7 @@ function simulateRetirementIncome(
     const withdrawal = getWithdrawal(
       getRequiredSavingsWithdrawal(
         pensionIncome,
-        desiredNetIncome,
+        remainingGoal,
         accounts,
         filingStatus,
       ),
@@ -341,11 +359,13 @@ function simulateRetirementIncome(
       traditionalWithdrawal: withdrawal.traditional,
       rothWithdrawal: withdrawal.roth,
       estimatedTax: withdrawal.estimatedTax,
-      netIncome: withdrawal.netIncome,
+      vebaPayment,
+      vebaBalance,
+      netIncome: withdrawal.netIncome + vebaPayment,
       traditionalBalance,
       rothBalance,
       balance: traditionalBalance + rothBalance,
-      shortfall: Math.max(desiredNetIncome - withdrawal.netIncome, 0),
+      shortfall: Math.max(remainingGoal - withdrawal.netIncome, 0),
     });
   }
 
@@ -365,11 +385,18 @@ function getRetirementIncomeScenario({
   filingStatus,
   retirementAge,
   planThroughAge,
+  veba,
 }) {
   const savings = getProjectedSavings(
     startingAccounts,
     contributionForAge,
     realReturn,
+    currentAge,
+    retirementAge,
+  );
+  savings.veba = getProjectedVeba(
+    veba,
+    toReturnForAge(realReturn),
     currentAge,
     retirementAge,
   );
@@ -382,6 +409,7 @@ function getRetirementIncomeScenario({
     retirementAge,
     planThroughAge,
     realReturn,
+    veba ? veba.annualCost : 0,
   );
 
   return { savings, projection };
@@ -554,6 +582,46 @@ function getMarketAssumptions(age, retirementAge) {
     volatility: volatility -
       Math.max(volatility - glidePath.retirementSwing, 0) * shift,
   };
+}
+
+const getVebaContribution = () =>
+  vebaSettings.yearlyContribution[filingStatusInput.value];
+
+// Counted in Advanced mode once there are medical costs or money in the VEBA.
+function getVeba() {
+  const annualCost = isSimple() ? 0 : Number(medicalCostInput.value) * 12;
+  const balance = isSimple() ? 0 : Number(vebaBalanceInput.value);
+  const deposit = isSimple() ? 0 : Number(vebaDepositInput.value);
+  if (!annualCost && !balance && !deposit) return null;
+  return {
+    annualCost,
+    balance,
+    contribution: getVebaContribution(),
+    deposit,
+  };
+}
+
+// Value in today's dollars on the day the user leaves service.
+function getProjectedVeba(veba, returnForAge, currentAge, retirementAge) {
+  if (!veba) return 0;
+  const perPaycheck = veba.contribution / paychecksPerYear;
+  let balance = veba.balance;
+
+  for (let age = currentAge; age < retirementAge; age += 1) {
+    const yearRate = returnForAge(age);
+    const paycheckRate = (1 + yearRate) ** (1 / paychecksPerYear) - 1;
+    const yearlyFactor = paycheckRate === 0
+      ? paychecksPerYear
+      : yearRate / paycheckRate;
+    balance = balance * (1 + yearRate) + perPaycheck * yearlyFactor;
+  }
+
+  return balance + veba.deposit;
+}
+
+function updateVebaNote() {
+  vebaNote.textContent =
+    `The app adds ${formatCurrency(getVebaContribution())} a year until you leave service, which assumes you earn the physical bonus. It is counted once you enter medical costs or a balance, and only pays out toward medical costs.`;
 }
 
 function getEnteredContribution() {
@@ -883,11 +951,23 @@ function renderIncomeView() {
   if (!incomeData) return;
 
   const rows = incomeData[marketView];
+  const atRetirement = incomeData.atRetirement[marketView];
+  document.querySelector("#retirement-balance-at-retirement").textContent =
+    formatCurrency(atRetirement.savings);
+  document.querySelector("#veba-at-retirement-value").textContent =
+    formatCurrency(atRetirement.veba);
   incomeSummary.textContent = describeIncome(
     rows,
     incomeData.desiredNetIncome,
     marketView,
   );
+  if (incomeData.medicalCost) {
+    const emptied = rows.find((row) => row.vebaBalance < 1);
+    const last = rows[rows.length - 1];
+    incomeSummary.textContent += emptied
+      ? ` Your VEBA runs out at age ${emptied.age}.`
+      : ` Your VEBA still has ${formatCurrency(last.vebaBalance)} at age ${last.age}.`;
+  }
   projectionAssumption.textContent = marketView === "poor"
     ? "One simulated history that 9 in 10 others beat. Yearly amounts in today’s dollars."
     : "One middle-of-the-road simulated history: half did better, half worse. Yearly amounts in today’s dollars.";
@@ -945,7 +1025,7 @@ function renderRetirementProjection(rows, metShares) {
     1,
     ...rows.map((row) =>
       row.pensionIncome + row.traditionalWithdrawal + row.rothWithdrawal +
-      row.shortfall),
+      row.vebaPayment + row.shortfall),
   );
   const fragment = document.createDocumentFragment();
   // Leave Roth out of the view entirely when there is none.
@@ -953,6 +1033,10 @@ function renderRetirementProjection(rows, metShares) {
     (row) => row.rothWithdrawal > 0 || row.rothBalance > 0,
   );
   document.querySelector("#roth-legend").hidden = !hasRoth;
+  const hasVeba = rows.some(
+    (row) => row.vebaPayment > 0 || row.vebaBalance > 0,
+  );
+  document.querySelector("#veba-legend").hidden = !hasVeba;
   document.querySelector("#traditional-legend").textContent =
     hasRoth ? "Traditional 457(b)" : "457(b)";
 
@@ -972,6 +1056,7 @@ function renderRetirementProjection(rows, metShares) {
       ["income-bar-pension", row.pensionIncome],
       ["income-bar-traditional", row.traditionalWithdrawal],
       ["income-bar-roth", row.rothWithdrawal],
+      ["income-bar-veba", row.vebaPayment],
       ["income-bar-gap", row.shortfall < 0.5 ? 0 : row.shortfall],
     ].forEach(([className, amount]) => {
       const bar = document.createElement("span");
@@ -985,6 +1070,10 @@ function renderRetirementProjection(rows, metShares) {
       hasRoth
         ? `Pension ${formatCurrency(row.pensionIncome)} / Trad. ${formatCurrency(row.traditionalWithdrawal)} / Roth ${formatCurrency(row.rothWithdrawal)}`
         : `Pension ${formatCurrency(row.pensionIncome)} / 457(b) ${formatCurrency(row.traditionalWithdrawal)}`;
+    if (hasVeba) {
+      incomeAmounts.textContent +=
+        ` / VEBA ${formatCurrency(row.vebaPayment)}`;
+    }
     incomeCell.append(incomeStack, incomeAmounts);
     tableRow.append(incomeCell);
 
@@ -1007,6 +1096,12 @@ function renderRetirementProjection(rows, metShares) {
         split.textContent =
           `Trad. ${formatCurrency(row.traditionalBalance)} / Roth ${formatCurrency(row.rothBalance)}`;
         cell.append(split);
+      }
+      if (index === 2 && hasVeba) {
+        const vebaLine = document.createElement("div");
+        vebaLine.className = "balance-split";
+        vebaLine.textContent = `VEBA ${formatCurrency(row.vebaBalance)}`;
+        cell.append(vebaLine);
       }
       tableRow.append(cell);
     });
@@ -1285,7 +1380,9 @@ retirementForm.addEventListener("submit", (event) => {
     plannedAge,
     fas,
   );
+  const veba = getVeba();
   const scenarioInputs = {
+    veba,
     startingAccounts,
     currentAge,
     pensionEstimate,
@@ -1332,12 +1429,24 @@ retirementForm.addEventListener("submit", (event) => {
 
   document.querySelector("#retirement-income-goal").textContent =
     `${formatCurrency(desiredNetIncome / 12)} per month`;
-  document.querySelector("#retirement-balance-at-retirement").textContent =
-    formatCurrency(summaries[0].typical);
+  document.querySelector("#veba-at-retirement").hidden = !veba;
   document.querySelector("#retirement-planning-period").textContent =
     `Ages ${plannedAge}–${planThroughAge} (${planThroughAge - plannedAge + 1} years)`;
+  // Balances on the day of leaving service, for each market view.
+  const getAtRetirement = (fraction) => ({
+    savings: getPercentile(
+      simulations.map(({ savings }) => savings.balance),
+      fraction,
+    ),
+    veba: getPercentile(simulations.map(({ savings }) => savings.veba), fraction),
+  });
   incomeData = {
+    atRetirement: {
+      poor: getAtRetirement(0.1),
+      typical: getAtRetirement(0.5),
+    },
     desiredNetIncome,
+    medicalCost: veba ? veba.annualCost : 0,
     poor: pickHistory(simulations, 0.1),
     typical: pickHistory(simulations, 0.5),
     metShares: simulations[0].projection.rows.map((_, index) =>
@@ -1381,6 +1490,9 @@ function setStale(section, stale) {
       fasInput,
       ...savingsInputs,
       desiredMonthlyIncomeInput,
+      medicalCostInput,
+      vebaBalanceInput,
+      vebaDepositInput,
       filingStatusInput,
       retirementPlanAgeInput,
     ],
@@ -1393,6 +1505,9 @@ function setStale(section, stale) {
 });
 
 new ResizeObserver(renderBalanceChart).observe(retirementBalanceChart);
+
+filingStatusInput.addEventListener("input", updateVebaNote);
+updateVebaNote();
 
 function setMode(newMode) {
   mode = newMode;
@@ -1413,12 +1528,15 @@ function setMode(newMode) {
     volatilityInput,
     glidePathInput,
     retirementPlanAgeInput,
+    vebaBalanceInput,
+    vebaDepositInput,
+    medicalCostInput,
   ].forEach((input) => {
     input.disabled = isSimple();
   });
   modeNote.textContent = isSimple()
     ? `Simple mode assumes an expected return of ${returnRateInput.defaultValue}%, shifting to safer investments near retirement, and plans through age ${retirementPlanAgeInput.defaultValue}.`
-    : "Advanced mode adds Roth, your own market assumptions and detailed tables.";
+    : "Advanced mode adds Roth, your VEBA, your own market assumptions and more detail.";
   rothIgnoredNote.hidden = !isSimple() ||
     !(Number(rothBalanceInput.value) || Number(rothContributionInput.value));
   updateSavingsContributionGuidance();
