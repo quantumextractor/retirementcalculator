@@ -1,5 +1,7 @@
 const currentYear = new Date().getFullYear();
 const inflationRate = 0.03;
+const inflationLabel = `${inflationRate * 100}%`;
+const taxTableYear = 2026;
 const form = document.querySelector("#pension-form");
 const hireAgeInput = document.querySelector("#hire-age");
 const currentAgeInput = document.querySelector("#current-age");
@@ -55,6 +57,18 @@ const maxEmployeeContributionPerPaycheck = (annualLimit, paychecks) =>
       cityMatchPerPaycheck * 100 * paychecks) /
       paychecks,
   ) / 100;
+const getAnnualLimit = (age) =>
+  standard457bLimit + (age >= 50 ? age50CatchUpLimit : 0);
+const getMaxEmployeeContribution = (age) =>
+  maxEmployeeContributionPerPaycheck(getAnnualLimit(age), paychecksPerYear);
+const getCityContribution = (employeeContribution) =>
+  Math.min(employeeContribution, cityMatchPerPaycheck);
+const getAnnualContribution = (employeeContribution) =>
+  (employeeContribution + getCityContribution(employeeContribution)) *
+  paychecksPerYear;
+// Return after inflation: (1 + return) / (1 + inflation) - 1.
+const getRealReturn = (nominalReturn) =>
+  (1 + nominalReturn) / (1 + inflationRate) - 1;
 // 2026 federal tax brackets are held constant in today's dollars.
 const federalTaxTables = {
   single: {
@@ -88,6 +102,15 @@ const earlyRetirementReductions = {
   51: 0.06,
   52: 0.03,
 };
+
+document.querySelectorAll("[data-constant]").forEach((element) => {
+  element.textContent = {
+    "inflation-rate": inflationLabel,
+    "tax-year": taxTableYear,
+    "city-match": formatCurrency(cityMatchPerPaycheck),
+    "paychecks": paychecksPerYear,
+  }[element.dataset.constant];
+});
 
 function formatCurrency(amount, fractionDigits = 0) {
   return new Intl.NumberFormat("en-US", {
@@ -236,7 +259,7 @@ function simulateRetirementIncome(
   realReturn,
 ) {
   let balance = startingBalance;
-  const years = planThroughAge - retirementAge;
+  const years = planThroughAge - retirementAge + 1;
   const rows = [];
 
   for (let year = 0; year < years; year += 1) {
@@ -276,25 +299,21 @@ function simulateRetirementIncome(
 
 function getRetirementIncomeScenario({
   currentBalance,
-  employeeContribution,
+  contributionForAge,
+  currentAge,
   realReturn,
-  yearsToRetirement,
   pensionEstimate,
   desiredNetIncome,
   filingStatus,
   retirementAge,
   planThroughAge,
 }) {
-  const cityContribution = Math.min(
-    employeeContribution,
-    cityMatchPerPaycheck,
-  );
   const balanceAtRetirement = getProjectedSavingsBalance(
     currentBalance,
-    employeeContribution,
-    cityContribution,
+    contributionForAge,
     realReturn,
-    yearsToRetirement,
+    currentAge,
+    retirementAge,
   );
   const projection = simulateRetirementIncome(
     balanceAtRetirement,
@@ -310,38 +329,40 @@ function getRetirementIncomeScenario({
 }
 
 function getProjectedSavingsBalance(
-  balance,
-  employeeContribution,
-  cityContribution,
+  startingBalance,
+  contributionForAge,
   realRate,
-  years,
+  currentAge,
+  retirementAge,
 ) {
-  const totalPeriods = years * paychecksPerYear;
   const paycheckRate = (1 + realRate) ** (1 / paychecksPerYear) - 1;
-  const growthFactor = (1 + paycheckRate) ** totalPeriods;
-  const contributionFactor = paycheckRate === 0
-    ? totalPeriods
-    : (growthFactor - 1) / paycheckRate;
-  return (
-    balance * growthFactor +
-    (employeeContribution + cityContribution) * contributionFactor
-  );
+  // Value at year end of $1 deposited every paycheck during that year.
+  const yearlyFactor = paycheckRate === 0
+    ? paychecksPerYear
+    : realRate / paycheckRate;
+  let balance = startingBalance;
+
+  for (let age = currentAge; age < retirementAge; age += 1) {
+    const employeeContribution = contributionForAge(age);
+    balance =
+      balance * (1 + realRate) +
+      (employeeContribution + getCityContribution(employeeContribution)) *
+        yearlyFactor;
+  }
+
+  return balance;
 }
 
 function updateSavingsContributionGuidance() {
   const age50CatchUpAvailable =
     currentAgeInput.value && Number(currentAgeInput.value) >= 50;
-  const annualLimit = standard457bLimit +
-    (age50CatchUpAvailable ? age50CatchUpLimit : 0);
-  const maxEmployeeContribution =
-    maxEmployeeContributionPerPaycheck(annualLimit, paychecksPerYear);
+  const age = Number(currentAgeInput.value);
+  const annualLimit = getAnnualLimit(age);
+  const maxEmployeeContribution = getMaxEmployeeContribution(age);
   const ageDescription = age50CatchUpAvailable ? " age 50+" : "";
   savingsMaximumContribution.textContent =
-    formatCurrency(Math.floor(maxEmployeeContribution));
+    formatCurrency(maxEmployeeContribution, 2);
   const employeeContribution = Number(biweeklyContributionInput.value);
-  const currentCityMatch = biweeklyContributionInput.value
-    ? Math.min(employeeContribution, cityMatchPerPaycheck)
-    : null;
   savingsLimitDetails.textContent =
     `${contributionLimitYear} max employee contribution${ageDescription}: ${formatCurrency(maxEmployeeContribution, 2)} per paycheck. The ${formatCurrency(annualLimit)} annual limit includes the City match and is based on ${paychecksPerYear} paychecks.`;
 
@@ -350,9 +371,7 @@ function updateSavingsContributionGuidance() {
     return;
   }
 
-  const totalAnnualContribution =
-    (employeeContribution + currentCityMatch) * paychecksPerYear;
-  if (totalAnnualContribution <= annualLimit) return;
+  if (getAnnualContribution(employeeContribution) <= annualLimit) return;
 
   savingsLimitWarning.textContent =
     `This amount plus the City match exceeds the ${contributionLimitYear} annual limit for ${paychecksPerYear} paychecks.`;
@@ -399,7 +418,7 @@ function updateSidebar() {
     : "";
   const inflationYears = collectionAge - plannedAge;
   deferredNoteText.textContent =
-    `Not eligible at age ${plannedAge}. Payments start at age ${collectionAge}.${reductionText} Buying power reflects 3% annual inflation for ${inflationYears} year${inflationYears === 1 ? "" : "s"}. The first full year without COLA is not included.`;
+    `Not eligible at age ${plannedAge}. Payments start at age ${collectionAge}.${reductionText} Buying power reflects ${inflationLabel} annual inflation for ${inflationYears} year${inflationYears === 1 ? "" : "s"}. The first full year without COLA is not included.`;
 }
 
 function updateAgeValidation() {
@@ -413,7 +432,7 @@ function updateAgeValidation() {
     : "2";
   hireAgeInput.setCustomValidity(
     hireAgeInput.value && currentAgeInput.value && hireAge > currentAge
-      ? "Age when you started cannot be greater than your current age."
+      ? "Age when you were hired cannot be greater than your current age."
       : "",
   );
   if (currentAgeInput.value && plannedAgeInput.value) {
@@ -486,7 +505,7 @@ form.addEventListener("submit", (event) => {
     statusClass = reductionRate ? "is-early" : "is-deferred";
     statusTitle = `Not yet eligible at age ${plannedAge}`;
     statusDescription = inflationYears
-      ? `With ${serviceYears} years of service, the estimate defers payments until age ${collectionAge}. Purchasing power is adjusted for 3% annual inflation over ${inflationYears} year${inflationYears === 1 ? "" : "s"} before collection.`
+      ? `With ${serviceYears} years of service, the estimate defers payments until age ${collectionAge}. Purchasing power is adjusted for ${inflationLabel} annual inflation over ${inflationYears} year${inflationYears === 1 ? "" : "s"} before collection.`
       : `With ${serviceYears} years of service, the estimate assumes payments begin at age ${collectionAge}.`;
   } else {
     statusTitle = "Not eligible";
@@ -533,7 +552,7 @@ form.addEventListener("submit", (event) => {
   document.querySelector("#inflation-details").hidden =
     !deferred || !eligible;
   document.querySelector("#inflation-details-value").textContent = deferred
-    ? `3% annually for ${inflationYears} year${inflationYears === 1 ? "" : "s"}`
+    ? `${inflationLabel} annually for ${inflationYears} year${inflationYears === 1 ? "" : "s"}`
     : "";
   document.querySelector("#benefit-multiplier").textContent =
     `${(multiplier * 100).toFixed(1)}%`;
@@ -544,6 +563,7 @@ form.addEventListener("submit", (event) => {
 
   plannedAgeYearHint.textContent = `(estimated year: ${plannedYear})`;
   results.hidden = false;
+  setStale(results, false);
   results.scrollIntoView({ behavior: "smooth", block: "nearest" });
 });
 
@@ -559,21 +579,17 @@ savingsForm.addEventListener("submit", (event) => {
   const years = Number(plannedAgeInput.value) - Number(currentAgeInput.value);
   const balance = Number(currentBalanceInput.value);
   const employeeContribution = Number(biweeklyContributionInput.value);
-  const cityContribution = Math.min(
-    employeeContribution,
-    cityMatchPerPaycheck,
-  );
+  const cityContribution = getCityContribution(employeeContribution);
   const nominalReturn = Number(returnRateInput.value) / 100;
-  const realReturn = nominalReturn - inflationRate;
+  const realReturn = getRealReturn(nominalReturn);
   const projectedBalance = getProjectedSavingsBalance(
     balance,
-    employeeContribution,
-    cityContribution,
+    () => employeeContribution,
     realReturn,
-    years,
+    Number(currentAgeInput.value),
+    Number(plannedAgeInput.value),
   );
-  const annualContribution =
-    (employeeContribution + cityContribution) * paychecksPerYear;
+  const annualContribution = getAnnualContribution(employeeContribution);
 
   document.querySelector("#savings-result-title").textContent =
     `Projected balance at age ${plannedAgeInput.value}`;
@@ -595,6 +611,7 @@ savingsForm.addEventListener("submit", (event) => {
     `${formatCurrency(annualContribution, 2)} per year (${paychecksPerYear} checks)`;
 
   savingsResults.hidden = false;
+  setStale(savingsResults, false);
   savingsResults.scrollIntoView({ behavior: "smooth", block: "nearest" });
 });
 
@@ -655,7 +672,13 @@ function renderRetirementProjection(rows) {
   retirementPlanRows.replaceChildren(fragment);
 }
 
-function renderBalanceChart(rows) {
+let chartData = null;
+
+function renderBalanceChart() {
+  const width = retirementBalanceChart.clientWidth;
+  if (!chartData || !width) return;
+  const { startingBalance, rows } = chartData;
+  const balances = [startingBalance, ...rows.map((row) => row.balance)];
   const namespace = "http://www.w3.org/2000/svg";
   const createSvgElement = (name, attributes, text = "") => {
     const element = document.createElementNS(namespace, name);
@@ -665,29 +688,26 @@ function renderBalanceChart(rows) {
     element.textContent = text;
     return element;
   };
-  const plot = { left: 58, right: 704, top: 14, bottom: 164 };
-  const maxBalance = Math.max(1000, ...rows.map((row) => row.balance));
+  const plot = { left: 48, right: width - 8, top: 14, bottom: 164 };
+  const maxBalance = Math.max(1000, ...balances);
   const x = (index) =>
     plot.left +
-    (index / Math.max(rows.length - 1, 1)) * (plot.right - plot.left);
+    (index / (balances.length - 1)) * (plot.right - plot.left);
   const y = (balance) =>
     plot.top +
     ((maxBalance - balance) / maxBalance) * (plot.bottom - plot.top);
 
   retirementBalanceChart.replaceChildren();
+  retirementBalanceChart.setAttribute("viewBox", `0 0 ${width} 190`);
   retirementBalanceChart.setAttribute(
     "aria-describedby",
     "balance-chart-description",
-  );
-  retirementBalanceChart.setAttribute(
-    "aria-label",
-    `Projected 457(b) balance from age ${rows[0].age} to ${rows[rows.length - 1].age}.`,
   );
   retirementBalanceChart.append(
     createSvgElement(
       "desc",
       { id: "balance-chart-description" },
-      `Balance is shown in today's dollars and ends at ${formatCurrency(rows[rows.length - 1].balance)}.`,
+      `Balance in today's dollars starts at ${formatCurrency(startingBalance)} at age ${rows[0].age} and ends at ${formatCurrency(balances[balances.length - 1])} after age ${rows[rows.length - 1].age}.`,
     ),
   );
 
@@ -715,8 +735,8 @@ function renderBalanceChart(rows) {
     );
   });
 
-  const points = rows
-    .map((row, index) => `${x(index)},${y(row.balance)}`)
+  const points = balances
+    .map((balance, index) => `${x(index)},${y(balance)}`)
     .join(" ");
   retirementBalanceChart.append(
     createSvgElement("polyline", {
@@ -741,7 +761,7 @@ function renderBalanceChart(rows) {
         class: "balance-chart-label",
         "text-anchor": "end",
       },
-      `Age ${rows[rows.length - 1].age}`,
+      `End of age ${rows[rows.length - 1].age}`,
     ),
   );
 }
@@ -760,21 +780,20 @@ function updateRetirementRecommendation({
   currentScenario,
   createScenario,
   employeeContribution,
-  maxEmployeeContribution,
-  annualLimit,
+  currentAge,
+  retirementAge,
   planThroughAge,
 }) {
+  const annualLimit = getAnnualLimit(currentAge);
   const currentTotalAnnualContribution =
-    (employeeContribution +
-      Math.min(employeeContribution, cityMatchPerPaycheck)) *
-    paychecksPerYear;
+    getAnnualContribution(employeeContribution);
   const exceedsLimit = currentTotalAnnualContribution > annualLimit;
   retirementPlanStatus.className = "retirement-plan-status";
 
   if (currentScenario.projection.enough) {
     retirementPlanStatus.classList.add("is-funded");
     retirementPlanStatus.textContent =
-      `Projected income meets your goal through age ${planThroughAge - 1}; the ending balance is at age ${planThroughAge}.`;
+      `Projected income meets your goal through age ${planThroughAge}.`;
     retirementRecommendation.textContent = exceedsLimit
       ? `This projection uses a contribution above the ${contributionLimitYear} limit. The current input plus the City match totals ${formatCurrency(currentTotalAnnualContribution)} per year; the limit is ${formatCurrency(annualLimit)}.`
       : "Based on these assumptions, the projected pension and 457(b) withdrawals cover your income goal.";
@@ -783,12 +802,25 @@ function updateRetirementRecommendation({
 
   retirementPlanStatus.classList.add("is-shortfall");
   retirementPlanStatus.textContent =
-    `The projection shows years when income falls below your goal before age ${planThroughAge}.`;
+    `The projection shows years when income falls below your goal through age ${planThroughAge}.`;
 
-  const maxContributionScenario = createScenario(maxEmployeeContribution);
+  // Each working year is capped at that age's limit, so catch-up room counts
+  // from age 50 even if the user is younger today.
+  const currentMax = getMaxEmployeeContribution(currentAge);
+  const maxEmployeeContribution = getMaxEmployeeContribution(
+    Math.max(currentAge, retirementAge - 1),
+  );
+  const createCappedScenario = (target) =>
+    createScenario((age) => Math.min(target, getMaxEmployeeContribution(age)));
+  const catchUpApplies = maxEmployeeContribution > currentMax;
+  const maxDescription = catchUpApplies
+    ? `${formatCurrency(currentMax, 2)} per paycheck before age 50 and ${formatCurrency(maxEmployeeContribution, 2)} from age 50`
+    : `${formatCurrency(maxEmployeeContribution, 2)} per paycheck`;
+  const maxContributionScenario =
+    createCappedScenario(maxEmployeeContribution);
   if (!maxContributionScenario.projection.enough) {
     retirementRecommendation.textContent =
-      `The goal is not fully covered even at the 2027 maximum employee contribution of ${formatCurrency(maxEmployeeContribution, 2)} per paycheck, including the City match.`;
+      `The goal is not fully covered even at the ${contributionLimitYear} maximum employee contribution of ${maxDescription}, including the City match.`;
     return;
   }
 
@@ -796,7 +828,7 @@ function updateRetirementRecommendation({
   let high = maxEmployeeContribution;
   for (let attempt = 0; attempt < 40; attempt += 1) {
     const midpoint = (low + high) / 2;
-    if (createScenario(midpoint).projection.enough) {
+    if (createCappedScenario(midpoint).projection.enough) {
       high = midpoint;
     } else {
       low = midpoint;
@@ -809,7 +841,11 @@ function updateRetirementRecommendation({
   );
   const increase = Math.max(0, recommendedContribution - employeeContribution);
   retirementRecommendation.textContent =
-    `Estimated employee contribution to meet the goal: about ${formatCurrency(recommendedContribution, 2)} per paycheck, or ${formatCurrency(increase, 2)} more than entered. This is only an estimate and remains within the 2027 limit.`;
+    `Estimated employee contribution to meet the goal: about ${formatCurrency(recommendedContribution, 2)} per paycheck, or ${formatCurrency(increase, 2)} more than entered. This is only an estimate and remains within the ${contributionLimitYear} limit.`;
+  if (catchUpApplies && recommendedContribution > currentMax) {
+    retirementRecommendation.textContent +=
+      ` Before age 50 the limit is ${formatCurrency(currentMax, 2)}, so this assumes you contribute that until 50 and the higher amount afterward.`;
+  }
 }
 
 retirementForm.addEventListener("submit", (event) => {
@@ -831,52 +867,90 @@ retirementForm.addEventListener("submit", (event) => {
   const desiredNetIncome = Number(desiredMonthlyIncomeInput.value) * 12;
   const employeeContribution = Number(biweeklyContributionInput.value);
   const currentBalance = Number(currentBalanceInput.value);
-  const realReturn = Number(returnRateInput.value) / 100 - inflationRate;
-  const yearsToRetirement = plannedAge - currentAge;
+  const realReturn = getRealReturn(Number(returnRateInput.value) / 100);
   const pensionEstimate = getPensionEstimate(
     hireAge,
     currentAge,
     plannedAge,
     fas,
   );
-  const age50CatchUpAvailable = currentAge >= 50;
-  const annualLimit =
-    standard457bLimit + (age50CatchUpAvailable ? age50CatchUpLimit : 0);
-  const maxEmployeeContribution = maxEmployeeContributionPerPaycheck(
-    annualLimit,
-    paychecksPerYear,
-  );
-  const createScenario = (contribution) =>
+  const createScenario = (contributionForAge) =>
     getRetirementIncomeScenario({
       currentBalance,
-      employeeContribution: contribution,
+      contributionForAge,
+      currentAge,
       realReturn,
-      yearsToRetirement,
       pensionEstimate,
       desiredNetIncome,
       filingStatus: filingStatusInput.value,
       retirementAge: plannedAge,
       planThroughAge,
     });
-  const currentScenario = createScenario(employeeContribution);
+  const currentScenario = createScenario(() => employeeContribution);
 
   document.querySelector("#retirement-income-goal").textContent =
     `${formatCurrency(desiredNetIncome / 12)} per month`;
   document.querySelector("#retirement-balance-at-retirement").textContent =
     formatCurrency(currentScenario.balanceAtRetirement);
   document.querySelector("#retirement-planning-period").textContent =
-    `Ages ${plannedAge}–${planThroughAge - 1}; balance at ${planThroughAge} (${planThroughAge - plannedAge} years)`;
+    `Ages ${plannedAge}–${planThroughAge} (${planThroughAge - plannedAge + 1} years)`;
   renderRetirementProjection(currentScenario.projection.rows);
-  renderBalanceChart(currentScenario.projection.rows);
   updateRetirementRecommendation({
     currentScenario,
     createScenario,
     employeeContribution,
-    maxEmployeeContribution,
-    annualLimit,
+    currentAge,
+    retirementAge: plannedAge,
     planThroughAge,
   });
 
+  // Unhide before drawing so the chart can measure its width.
   retirementResults.hidden = false;
+  setStale(retirementResults, false);
+  chartData = {
+    startingBalance: currentScenario.balanceAtRetirement,
+    rows: currentScenario.projection.rows,
+  };
+  renderBalanceChart();
   retirementResults.scrollIntoView({ behavior: "smooth", block: "nearest" });
 });
+
+function setStale(section, stale) {
+  section.querySelector(".stale-note").hidden = !stale;
+}
+
+// Flag results that depend on an input the user has changed since calculating.
+[
+  [[hireAgeInput, currentAgeInput, plannedAgeInput, fasInput], results],
+  [
+    [
+      currentAgeInput,
+      plannedAgeInput,
+      currentBalanceInput,
+      biweeklyContributionInput,
+      returnRateInput,
+    ],
+    savingsResults,
+  ],
+  [
+    [
+      hireAgeInput,
+      currentAgeInput,
+      plannedAgeInput,
+      fasInput,
+      currentBalanceInput,
+      biweeklyContributionInput,
+      returnRateInput,
+      desiredMonthlyIncomeInput,
+      filingStatusInput,
+      retirementPlanAgeInput,
+    ],
+    retirementResults,
+  ],
+].forEach(([inputs, section]) => {
+  inputs.forEach((input) => {
+    input.addEventListener("input", () => setStale(section, true));
+  });
+});
+
+new ResizeObserver(renderBalanceChart).observe(retirementBalanceChart);

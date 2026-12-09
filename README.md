@@ -1,7 +1,7 @@
 # Spokane Firefighters Retirement Planner
 A retirement planning tool for Spokane Firefighters with LEOFF 2 pension and 457(b) savings estimates.
 I will have inputs for people to estimate their pension benefit and forecast their 457b plan as well as their financial needs for retirement.
-The goal is to have the app tell users how much more they may to save to meet their retirement goals.
+The goal is to have the app tell users how much more they may need to save to meet their retirement goals.
 
 ## Run the app
 
@@ -33,10 +33,10 @@ For 2027, the app uses the department-provided $25,500 annual contribution limit
 
 ## Retirement income plan
 
-Enter an after-tax monthly income goal, choose a federal filing status, and select the age through which to plan. The projection starts at the planned age to leave service and covers each age up to, but not including, the selected end age. It shows estimated LEOFF 2 pension income, Traditional 457(b) withdrawals, federal income tax, after-tax income, any income gap, and the remaining account balance.
+Enter an after-tax monthly income goal, choose a federal filing status, and select the age through which to plan. The projection starts at the planned age to leave service and covers each age through the selected end age. It shows estimated LEOFF 2 pension income, Traditional 457(b) withdrawals, federal income tax, after-tax income, any income gap, and the remaining account balance.
 
-The planner estimates the gross 457(b) withdrawal needed to meet the after-tax income goal after accounting for pension income and federal income tax. It grows the projected 457(b) balance by the entered return less 3% inflation, then calculates that year's withdrawal. Pension payments are treated as taxable income and are assumed to keep pace with inflation once collection begins. Deferred pension amounts use the existing pension estimate, including its inflation adjustment before collection.
+The planner estimates the gross 457(b) withdrawal needed to meet the after-tax income goal after accounting for pension income and federal income tax. It grows the projected 457(b) balance by the entered return adjusted for 3% inflation, (1 + return) / 1.03 − 1,, then calculates that year's withdrawal. Pension payments are treated as taxable income and are assumed to keep pace with inflation once collection begins. Deferred pension amounts use the existing pension estimate, including its inflation adjustment before collection.
 
 The tax estimate uses 2026 federal tax brackets and the standard deduction in today's dollars, based on the [IRS 2026 tax inflation adjustments](https://www.irs.gov/newsroom/irs-releases-tax-inflation-adjustments-for-tax-year-2026-including-amendments-from-the-one-big-beautiful-bill). It excludes state and local taxes, spouse or other household income, Social Security, credits, and special deductions. Married filing jointly uses the joint brackets and standard deduction but does not include any spouse income. Roth 457(b) balances and withdrawals are not modeled.
 
-If the goal is not met, the planner estimates an employee contribution per paycheck that may cover it, subject to the configured 2027 employee contribution maximum and City match. If the goal remains unmet at that maximum, it reports that instead. These are simplified planning estimates, not tax, investment, or retirement advice; future returns, tax rules, pension adjustments, and actual benefits may differ.
+If the goal is not met, the planner estimates an employee contribution per paycheck that may cover it, subject to the configured 2027 employee contribution maximum and City match. Each working year is capped by the age in that year, so the age-50 catch-up counts once the user reaches 50. If the goal remains unmet at that maximum, it reports that instead. These are simplified planning estimates, not tax, investment, or retirement advice; future returns, tax rules, pension adjustments, and actual benefits may differ.

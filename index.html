@@ -125,6 +125,7 @@
           </form>
 
           <section id="results" class="results" aria-labelledby="result-title" hidden>
+            <p class="stale-note" role="status" hidden>Inputs have changed. Calculate again to update these results.</p>
             <div id="retirement-status" class="retirement-status" role="status"></div>
             <div class="result-topline">
               <h2 id="result-title">Your estimated monthly pension</h2>
@@ -267,7 +268,7 @@
           </div>
 
           <p class="savings-limit-note">
-            The City will match your contribution up to $209 per paycheck. Your maximum contribution is
+            The City will match your contribution up to <span data-constant="city-match"></span> per paycheck. Your maximum contribution is
             <span id="savings-maximum-contribution" aria-live="polite"></span> per paycheck.
           </p>
 
@@ -278,6 +279,7 @@
         </form>
 
         <section id="savings-results" class="results savings-results" aria-labelledby="savings-result-title" hidden>
+          <p class="stale-note" role="status" hidden>Inputs have changed. Calculate again to update these results.</p>
           <div class="result-topline">
             <h3 id="savings-result-title">Projected 457(b) balance</h3>
             <span class="estimate-tag">ESTIMATE</span>
@@ -296,7 +298,7 @@
             </div>
             <div>
               <dt>Inflation assumption</dt>
-              <dd>3%</dd>
+              <dd data-constant="inflation-rate"></dd>
             </div>
             <div>
               <dt>Estimated real return</dt>
@@ -319,7 +321,7 @@
 
         <p class="savings-disclaimer">
           Buying-power estimate, not a guarantee. Contributions are assumed to
-          keep pace with inflation and are deposited every two weeks (26 checks
+          keep pace with inflation and are deposited every two weeks (<span data-constant="paychecks"></span> checks
           per year). Fees, taxes, and withdrawals are excluded.
         </p>
         <p id="savings-limit-details" class="savings-limit-details"></p>
@@ -403,6 +405,7 @@
           aria-labelledby="retirement-results-title"
           hidden
         >
+          <p class="stale-note" role="status" hidden>Inputs have changed. Calculate again to update these results.</p>
           <div class="result-topline">
             <h3 id="retirement-results-title">Your retirement income projection</h3>
             <span class="estimate-tag">ESTIMATE</span>
@@ -438,8 +441,6 @@
               id="retirement-balance-chart"
               role="img"
               aria-labelledby="balance-chart-title"
-              viewBox="0 0 720 220"
-              preserveAspectRatio="none"
             ></svg>
           </div>
           <div
@@ -463,7 +464,7 @@
             </table>
           </div>
           <p class="retirement-disclaimer">
-            Planning estimate only. Uses 2026 federal tax brackets and the standard deduction in today’s dollars.
+            Planning estimate only. Uses <span data-constant="tax-year"></span> federal tax brackets and the standard deduction in today’s dollars.
             Assumes pension and Traditional 457(b) withdrawals are taxable, and that pension income keeps pace
             with inflation after payments begin. It excludes state and local taxes, other household income,
             Social Security, credits, and special deductions. Married filing jointly does not include a spouse’s income.
