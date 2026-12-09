@@ -6,6 +6,7 @@ const {
   age50CatchUpLimit,
   cityMatchPerPaycheck,
   annualAccountFee,
+  glidePath,
   baseMultiplier,
   bonusMultiplier,
   bonusFirstServiceYear,
@@ -72,7 +73,14 @@ const simulationRuns = 1000;
 const marketViewButtons = document.querySelectorAll("[data-market]");
 const incomeSummary = document.querySelector("#income-summary");
 const projectionAssumption = document.querySelector("#projection-assumption");
+const glidePathInput = document.querySelector("#glide-path");
+const modeButtons = document.querySelectorAll("[data-mode-button]");
+const modeNote = document.querySelector("#mode-note");
+const rothIgnoredNote = document.querySelector("#roth-ignored-note");
+// Simple mode is the starting view.
+let mode = "simple";
 const savingsInputs = [
+  glidePathInput,
   volatilityInput,
   traditionalBalanceInput,
   rothBalanceInput,
@@ -392,7 +400,7 @@ function toReturnForAge(rate) {
 // Random yearly real returns for many possible market histories. The expected
 // return is the typical (median) compound rate, so the single-line projection
 // sits near the middle. A fixed seed keeps results the same between clicks.
-function createReturnPaths(nominalReturn, volatility, currentAge, lastAge) {
+function createReturnPaths(currentAge, retirementAge, lastAge) {
   let seed = 20270108;
   const random = () => {
     seed = (seed + 0x6d2b79f5) | 0;
@@ -402,13 +410,22 @@ function createReturnPaths(nominalReturn, volatility, currentAge, lastAge) {
   };
   const randomNormal = () =>
     Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
-  const typical = Math.log(1 + getRealReturn(nominalReturn));
-  const spread = volatility / (1 + nominalReturn);
+  const years = Array.from(
+    { length: lastAge - currentAge + 1 },
+    (_, index) => {
+      const { nominalReturn, volatility } =
+        getMarketAssumptions(currentAge + index, retirementAge);
+      return {
+        typical: Math.log(1 + getRealReturn(nominalReturn)),
+        spread: volatility / (1 + nominalReturn),
+      };
+    },
+  );
 
   return Array.from({ length: simulationRuns }, () => {
-    const returns = Array.from(
-      { length: lastAge - currentAge + 1 },
-      () => Math.exp(typical + spread * randomNormal()) - 1,
+    const returns = years.map(
+      ({ typical, spread }) =>
+        Math.exp(typical + spread * randomNormal()) - 1,
     );
     return (age) => returns[age - currentAge];
   });
@@ -506,20 +523,55 @@ function getProjectedSavings(
   return { traditional, roth, balance: traditional.balance + roth.balance };
 }
 
+const isSimple = () => mode === "simple";
+// Simple mode uses each hidden field's default, never a hidden typed value.
+const readAdvanced = (input) =>
+  Number(isSimple() ? input.defaultValue : input.value);
+const getNominalReturn = () => readAdvanced(returnRateInput) / 100;
+const getVolatility = () => readAdvanced(volatilityInput) / 100;
+const usesGlidePath = () => isSimple() || glidePathInput.checked;
+const getPlanThroughAge = () =>
+  isSimple()
+    ? Math.max(
+      Number(retirementPlanAgeInput.defaultValue),
+      Number(plannedAgeInput.value) + 1,
+    )
+    : Number(retirementPlanAgeInput.value);
+
+// Expected return and market swings for the year the user is a given age.
+function getMarketAssumptions(age, retirementAge) {
+  const nominalReturn = getNominalReturn();
+  const volatility = getVolatility();
+  if (!usesGlidePath()) return { nominalReturn, volatility };
+
+  // 0 while fully invested for growth, 1 from the retirement age on.
+  const shift = Math.min(
+    Math.max((age - retirementAge) / glidePath.yearsBefore + 1, 0),
+    1,
+  );
+  return {
+    nominalReturn: nominalReturn - glidePath.returnReduction * shift,
+    volatility: volatility -
+      Math.max(volatility - glidePath.retirementSwing, 0) * shift,
+  };
+}
+
 function getEnteredContribution() {
   const traditional = Number(traditionalContributionInput.value);
-  const roth = Number(rothContributionInput.value);
+  const roth = isSimple() ? 0 : Number(rothContributionInput.value);
   return { traditional, roth, total: traditional + roth };
 }
 
 function getStartingAccounts() {
   const read = (balanceInput, pastInput) => ({
     balance: Number(balanceInput.value),
-    past: pastInput.value === "" ? null : Number(pastInput.value),
+    past: isSimple() || pastInput.value === "" ? null : Number(pastInput.value),
   });
   return {
     traditional: read(traditionalBalanceInput, traditionalPastInput),
-    roth: read(rothBalanceInput, rothPastInput),
+    roth: isSimple()
+      ? { balance: 0, past: null }
+      : read(rothBalanceInput, rothPastInput),
   };
 }
 
@@ -746,12 +798,14 @@ savingsForm.addEventListener("submit", (event) => {
   const years = Number(plannedAgeInput.value) - Number(currentAgeInput.value);
   const contribution = getEnteredContribution();
   const cityContribution = getCityContribution(contribution.total);
-  const nominalReturn = Number(returnRateInput.value) / 100;
+  const nominalReturn = getNominalReturn();
   const realReturn = getRealReturn(nominalReturn);
+  const retirementAge = Number(plannedAgeInput.value);
   const savings = getProjectedSavings(
     getStartingAccounts(),
     () => contribution,
-    realReturn,
+    (age) => getRealReturn(
+      getMarketAssumptions(age, retirementAge).nominalReturn),
     Number(currentAgeInput.value),
     Number(plannedAgeInput.value),
   );
@@ -766,11 +820,15 @@ savingsForm.addEventListener("submit", (event) => {
   document.querySelector("#savings-years").textContent =
     `${years} year${years === 1 ? "" : "s"}`;
   document.querySelector("#savings-return").textContent =
-    `${(nominalReturn * 100).toFixed(1)}%`;
+    usesGlidePath()
+      ? `${(nominalReturn * 100).toFixed(1)}%, easing to ${((nominalReturn - glidePath.returnReduction) * 100).toFixed(1)}% by retirement`
+      : `${(nominalReturn * 100).toFixed(1)}%`;
   document.querySelector("#savings-real-return").textContent =
     `${(realReturn * 100).toFixed(1)}%`;
   document.querySelector("#savings-employee-contribution").textContent =
-    `${formatCurrency(contribution.total, 2)} per paycheck (${formatCurrency(contribution.traditional, 2)} Traditional, ${formatCurrency(contribution.roth, 2)} Roth)`;
+    isSimple()
+      ? `${formatCurrency(contribution.total, 2)} per paycheck`
+      : `${formatCurrency(contribution.total, 2)} per paycheck (${formatCurrency(contribution.traditional, 2)} Traditional, ${formatCurrency(contribution.roth, 2)} Roth)`;
   document.querySelector("#savings-city-match").textContent =
     `${formatCurrency(cityContribution, 2)} per paycheck`;
   document.querySelector("#savings-total-contribution").textContent =
@@ -779,10 +837,9 @@ savingsForm.addEventListener("submit", (event) => {
   renderSavingsBreakdown(savings);
   const summary = getMarketSummary(
     createReturnPaths(
-      nominalReturn,
-      Number(volatilityInput.value) / 100,
       Number(currentAgeInput.value),
-      Number(plannedAgeInput.value),
+      retirementAge,
+      retirementAge,
     ).map((returnForAge) =>
       getProjectedSavings(
         getStartingAccounts(),
@@ -891,6 +948,13 @@ function renderRetirementProjection(rows, metShares) {
       row.shortfall),
   );
   const fragment = document.createDocumentFragment();
+  // Leave Roth out of the view entirely when there is none.
+  const hasRoth = rows.some(
+    (row) => row.rothWithdrawal > 0 || row.rothBalance > 0,
+  );
+  document.querySelector("#roth-legend").hidden = !hasRoth;
+  document.querySelector("#traditional-legend").textContent =
+    hasRoth ? "Traditional 457(b)" : "457(b)";
 
   rows.forEach((row, rowIndex) => {
     const tableRow = document.createElement("tr");
@@ -918,7 +982,9 @@ function renderRetirementProjection(rows, metShares) {
     const incomeAmounts = document.createElement("div");
     incomeAmounts.className = "income-amounts";
     incomeAmounts.textContent =
-      `Pension ${formatCurrency(row.pensionIncome)} / Trad. ${formatCurrency(row.traditionalWithdrawal)} / Roth ${formatCurrency(row.rothWithdrawal)}`;
+      hasRoth
+        ? `Pension ${formatCurrency(row.pensionIncome)} / Trad. ${formatCurrency(row.traditionalWithdrawal)} / Roth ${formatCurrency(row.rothWithdrawal)}`
+        : `Pension ${formatCurrency(row.pensionIncome)} / 457(b) ${formatCurrency(row.traditionalWithdrawal)}`;
     incomeCell.append(incomeStack, incomeAmounts);
     tableRow.append(incomeCell);
 
@@ -935,7 +1001,7 @@ function renderRetirementProjection(rows, metShares) {
       if (index === 3 && amount >= 0.5) {
         cell.className = "projection-shortfall";
       }
-      if (index === 2) {
+      if (index === 2 && hasRoth) {
         const split = document.createElement("div");
         split.className = "balance-split";
         split.textContent =
@@ -1209,7 +1275,7 @@ retirementForm.addEventListener("submit", (event) => {
   const currentAge = Number(currentAgeInput.value);
   const plannedAge = Number(plannedAgeInput.value);
   const fas = Number(fasInput.value);
-  const planThroughAge = Number(retirementPlanAgeInput.value);
+  const planThroughAge = getPlanThroughAge();
   const desiredNetIncome = Number(desiredMonthlyIncomeInput.value) * 12;
   const contribution = getEnteredContribution();
   const startingAccounts = getStartingAccounts();
@@ -1230,9 +1296,8 @@ retirementForm.addEventListener("submit", (event) => {
   };
   // The same simulated markets are reused for every contribution amount.
   const returnPaths = createReturnPaths(
-    Number(returnRateInput.value) / 100,
-    Number(volatilityInput.value) / 100,
     currentAge,
+    plannedAge,
     planThroughAge,
   );
   const simulate = (contributionForAge) =>
@@ -1328,3 +1393,43 @@ function setStale(section, stale) {
 });
 
 new ResizeObserver(renderBalanceChart).observe(retirementBalanceChart);
+
+function setMode(newMode) {
+  mode = newMode;
+  document.body.dataset.mode = mode;
+  modeButtons.forEach((button) => {
+    button.setAttribute(
+      "aria-pressed",
+      String(button.dataset.modeButton === mode),
+    );
+  });
+  // Disabled fields are skipped by form validation.
+  [
+    rothBalanceInput,
+    rothContributionInput,
+    traditionalPastInput,
+    rothPastInput,
+    returnRateInput,
+    volatilityInput,
+    glidePathInput,
+    retirementPlanAgeInput,
+  ].forEach((input) => {
+    input.disabled = isSimple();
+  });
+  modeNote.textContent = isSimple()
+    ? `Simple mode assumes an expected return of ${returnRateInput.defaultValue}%, shifting to safer investments near retirement, and plans through age ${retirementPlanAgeInput.defaultValue}.`
+    : "Advanced mode adds Roth, your own market assumptions and detailed tables.";
+  rothIgnoredNote.hidden = !isSimple() ||
+    !(Number(rothBalanceInput.value) || Number(rothContributionInput.value));
+  updateSavingsContributionGuidance();
+  [savingsResults, retirementResults].forEach((section) => {
+    if (!section.hidden) setStale(section, true);
+  });
+  // The chart may need redrawing at a new width.
+  renderBalanceChart();
+}
+
+modeButtons.forEach((button) => {
+  button.addEventListener("click", () => setMode(button.dataset.modeButton));
+});
+setMode(mode);

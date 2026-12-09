@@ -13,7 +13,7 @@
     <script src="settings.js" defer></script>
     <script src="app.js" defer></script>
   </head>
-  <body>
+  <body data-mode="simple">
     <main class="page-shell">
       <header class="site-header">
         <a class="brand" href="#" aria-label="Spokane Firefighters Retirement Planner home">
@@ -27,6 +27,11 @@
         <p class="intro-copy">
           Estimate your LEOFF 2 pension and 457(b) earnings.
         </p>
+        <div class="market-toggle mode-toggle" role="group" aria-label="Level of detail">
+          <button type="button" data-mode-button="simple" aria-pressed="true">Simple</button>
+          <button type="button" data-mode-button="advanced" aria-pressed="false">Advanced</button>
+        </div>
+        <p id="mode-note" class="field-hint"></p>
       </section>
 
       <div class="calculator-layout">
@@ -231,7 +236,7 @@
               </div>
             </div>
 
-            <div class="field">
+            <div class="field advanced-only">
               <label for="roth-balance">Roth balance</label>
               <div class="input-wrap input-wrap-money">
                 <span class="input-prefix" aria-hidden="true">$</span>
@@ -267,7 +272,7 @@
               </div>
             </div>
 
-            <div class="field">
+            <div class="field advanced-only">
               <label for="roth-contribution">Roth per paycheck</label>
               <div class="input-wrap input-wrap-money">
                 <span class="input-prefix" aria-hidden="true">$</span>
@@ -286,7 +291,7 @@
               </div>
             </div>
 
-            <div class="field">
+            <div class="field advanced-only">
               <label for="traditional-past">Past Traditional contributions (optional)</label>
               <div class="input-wrap input-wrap-money">
                 <span class="input-prefix" aria-hidden="true">$</span>
@@ -303,7 +308,7 @@
               <p class="field-hint">Leave blank if you don’t know.</p>
             </div>
 
-            <div class="field">
+            <div class="field advanced-only">
               <label for="roth-past">Past Roth contributions (optional)</label>
               <div class="input-wrap input-wrap-money">
                 <span class="input-prefix" aria-hidden="true">$</span>
@@ -320,8 +325,8 @@
               <p class="field-hint">Leave blank if you don’t know.</p>
             </div>
 
-            <div class="field">
-              <label for="457-return-rate">Expected annual return</label>
+            <div class="field advanced-only">
+              <label for="457-return-rate">Expected annual return (early years)</label>
               <div class="input-wrap">
                 <input
                   id="457-return-rate"
@@ -338,8 +343,8 @@
               </div>
             </div>
 
-            <div class="field">
-              <label for="return-volatility">Market swings (standard deviation)</label>
+            <div class="field advanced-only">
+              <label for="return-volatility">Market swings, early years (standard deviation)</label>
               <div class="input-wrap">
                 <input
                   id="return-volatility"
@@ -356,10 +361,19 @@
               </div>
               <p class="field-hint">Roughly 15% for mostly stocks, 10% for a stock and bond mix.</p>
             </div>
+
+            <div class="field advanced-only">
+              <label class="check-label">
+                <input id="glide-path" name="glidePath" type="checkbox" checked>
+                Shift to safer investments near retirement
+              </label>
+              <p class="field-hint">Over your last 10 working years, swings ease to 10% and the return drops 1.5 points.</p>
+            </div>
           </div>
 
+          <p id="roth-ignored-note" class="stale-note" hidden>Roth amounts entered in Advanced are not included in Simple mode.</p>
           <p class="savings-limit-note">
-            The City will match your contribution up to <span data-constant="city-match"></span> per paycheck, assumed to go into Traditional. Your maximum Traditional and Roth contribution combined is
+            The City will match your contribution up to <span data-constant="city-match"></span> per paycheck, <span class="advanced-only">assumed to go into Traditional.</span> Your maximum contribution is
             <span id="savings-maximum-contribution" aria-live="polite"></span> per paycheck.
           </p>
 
@@ -379,7 +393,7 @@
           <p id="savings-amount-caption" class="annual-benefit"></p>
           <p id="savings-range" class="annual-benefit"></p>
           <div class="result-divider"></div>
-          <div class="account-table-wrap">
+          <div class="account-table-wrap advanced-only">
             <table class="projection-table account-table">
               <caption>Where your balance comes from, in today’s dollars</caption>
               <thead>
@@ -480,7 +494,7 @@
               </div>
             </div>
 
-            <div class="field">
+            <div class="field advanced-only">
               <label for="plan-through-age">Plan through age</label>
               <div class="input-wrap">
                 <input
@@ -534,7 +548,7 @@
           </dl>
 
           <div class="projection-heading">
-            <h4>Where your income comes from</h4>
+            <h4>Your income in retirement</h4>
             <p id="projection-assumption"></p>
           </div>
           <div class="market-toggle" role="group" aria-label="Market shown">
@@ -544,8 +558,8 @@
           <p id="income-summary" class="income-summary" role="status"></p>
           <ul class="projection-legend" aria-label="Income sources">
             <li><span class="legend-swatch pension-swatch"></span>LEOFF 2 pension</li>
-            <li><span class="legend-swatch traditional-swatch"></span>Traditional 457(b)</li>
-            <li><span class="legend-swatch roth-swatch"></span>Roth 457(b)</li>
+            <li><span class="legend-swatch traditional-swatch"></span><span id="traditional-legend">Traditional 457(b)</span></li>
+            <li id="roth-legend"><span class="legend-swatch roth-swatch"></span>Roth 457(b)</li>
             <li><span class="legend-swatch gap-swatch"></span>Short of goal</li>
           </ul>
           <div class="balance-chart-panel">

@@ -12,6 +12,15 @@ const settings = {
   cityMatchPerPaycheck: 230.33,
   annualAccountFee: 75, // flat plan fee per year; fund fees are separate
 
+  // Shift toward safer investments before leaving service. Over the last
+  // yearsBefore years, market swings ease down to retirementSwing and the
+  // expected return drops by returnReduction, then both stay there.
+  glidePath: {
+    yearsBefore: 10,
+    retirementSwing: 0.1,
+    returnReduction: 0.015,
+  },
+
   // LEOFF 2 pension. The bonus rate is added to the base rate for the
   // service years listed (first and last year included).
   baseMultiplier: 0.02,

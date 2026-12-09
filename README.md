@@ -35,6 +35,12 @@ For 2027, the app uses the department-provided $25,500 annual contribution limit
 
 Inflation, contribution limits, the City match, the yearly plan fee, pension multipliers, early-retirement reductions and federal tax brackets are in `settings.js`. Edit the numbers there, save, and reload the page. Keep `settings.js` in the same folder as the other files.
 
+## Simple and Advanced modes
+
+The app opens in Simple mode, which asks for a Traditional 457(b) balance and per-paycheck contribution only. It uses the default return, market swings, safer-investment shift and plan-through age, ignores anything entered in Advanced-only fields, and shows the verdict, savings suggestion, balance chart and year-by-year view. Advanced mode adds Roth, past contributions, your own market assumptions and the balance breakdown.
+
+By default, over the last 10 years before leaving service the yearly market swing eases from 15% to 10% and the expected return drops by 1.5 points, then both stay there through retirement. These values are in `glidePath` in `settings.js`. Advanced users can turn this off.
+
 ## Market simulations
 
 The app runs 1,000 simulated market histories using the expected return (8% by default) and a yearly standard deviation (15% by default). Each year's return is random and independent, and the expected return is treated as the typical compound rate.
