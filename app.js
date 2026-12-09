@@ -1,7 +1,21 @@
 const currentYear = new Date().getFullYear();
-const inflationRate = 0.03;
-const inflationLabel = `${inflationRate * 100}%`;
-const taxTableYear = 2026;
+const {
+  inflationRate,
+  contributionLimitYear,
+  standard457bLimit,
+  age50CatchUpLimit,
+  cityMatchPerPaycheck,
+  baseMultiplier,
+  bonusMultiplier,
+  bonusFirstServiceYear,
+  bonusLastServiceYear,
+  earlyRetirementReductions,
+  taxTableYear,
+  federalTaxTables,
+} = settings;
+// Rounds away floating-point noise, e.g. 0.07 * 100.
+const toPercent = (rate) => `${Number((rate * 100).toFixed(2))}%`;
+const inflationLabel = toPercent(inflationRate);
 const form = document.querySelector("#pension-form");
 const hireAgeInput = document.querySelector("#hire-age");
 const currentAgeInput = document.querySelector("#current-age");
@@ -40,21 +54,17 @@ const desiredMonthlyIncomeInput = document.querySelector(
 );
 const filingStatusInput = document.querySelector("#filing-status");
 
-const contributionLimitYear = 2027;
-const firstPaycheckDate = Date.UTC(contributionLimitYear, 0, 8);
+const firstPaycheckDate = Date.parse(settings.firstPaycheckDate);
 const endOfContributionLimitYear = Date.UTC(contributionLimitYear + 1, 0, 1);
 const biweeklyInterval = 14 * 24 * 60 * 60 * 1000;
 const paychecksPerYear =
   Math.floor(
     (endOfContributionLimitYear - firstPaycheckDate - 1) / biweeklyInterval,
   ) + 1;
-const cityMatchPerPaycheck = 209;
-const standard457bLimit = 25500;
-const age50CatchUpLimit = 8500;
 const maxEmployeeContributionPerPaycheck = (annualLimit, paychecks) =>
   Math.floor(
     (annualLimit * 100 -
-      cityMatchPerPaycheck * 100 * paychecks) /
+      Math.round(cityMatchPerPaycheck * 100) * paychecks) /
       paychecks,
   ) / 100;
 const getAnnualLimit = (age) =>
@@ -69,46 +79,20 @@ const getAnnualContribution = (employeeContribution) =>
 // Return after inflation: (1 + return) / (1 + inflation) - 1.
 const getRealReturn = (nominalReturn) =>
   (1 + nominalReturn) / (1 + inflationRate) - 1;
-// 2026 federal tax brackets are held constant in today's dollars.
-const federalTaxTables = {
-  single: {
-    standardDeduction: 16100,
-    brackets: [
-      { ceiling: 12400, rate: 0.1 },
-      { ceiling: 50400, rate: 0.12 },
-      { ceiling: 105700, rate: 0.22 },
-      { ceiling: 201775, rate: 0.24 },
-      { ceiling: 256225, rate: 0.32 },
-      { ceiling: 640600, rate: 0.35 },
-      { ceiling: Infinity, rate: 0.37 },
-    ],
-  },
-  joint: {
-    standardDeduction: 32200,
-    brackets: [
-      { ceiling: 24800, rate: 0.1 },
-      { ceiling: 100800, rate: 0.12 },
-      { ceiling: 211400, rate: 0.22 },
-      { ceiling: 403550, rate: 0.24 },
-      { ceiling: 512450, rate: 0.32 },
-      { ceiling: 768700, rate: 0.35 },
-      { ceiling: Infinity, rate: 0.37 },
-    ],
-  },
-};
-
-const earlyRetirementReductions = {
-  50: 0.09,
-  51: 0.06,
-  52: 0.03,
-};
-
 document.querySelectorAll("[data-constant]").forEach((element) => {
   element.textContent = {
     "inflation-rate": inflationLabel,
     "tax-year": taxTableYear,
-    "city-match": formatCurrency(cityMatchPerPaycheck),
+    "city-match": formatCurrency(cityMatchPerPaycheck, 2),
     "paychecks": paychecksPerYear,
+    "base-rate": toPercent(baseMultiplier),
+    "bonus-total-rate": toPercent(baseMultiplier + bonusMultiplier),
+    "years-before-bonus": `1–${bonusFirstServiceYear - 1}`,
+    "bonus-years": `${bonusFirstServiceYear}–${bonusLastServiceYear}`,
+    "years-after-bonus": bonusLastServiceYear + 1,
+    "early-reductions": new Intl.ListFormat("en-US", { type: "disjunction" })
+      .format(Object.entries(earlyRetirementReductions)
+        .map(([age, rate]) => `${toPercent(rate)} at age ${age}`)),
   }[element.dataset.constant];
 });
 
@@ -122,8 +106,11 @@ function formatCurrency(amount, fractionDigits = 0) {
 }
 
 function getBenefitMultiplier(serviceYears) {
-  const enhancedServiceYears = Math.min(Math.max(serviceYears - 14, 0), 10);
-  return serviceYears * 0.02 + enhancedServiceYears * 0.005;
+  const bonusYears = Math.min(
+    Math.max(serviceYears - (bonusFirstServiceYear - 1), 0),
+    bonusLastServiceYear - bonusFirstServiceYear + 1,
+  );
+  return serviceYears * baseMultiplier + bonusYears * bonusMultiplier;
 }
 
 function getDirectRetirementType(age, serviceYears) {

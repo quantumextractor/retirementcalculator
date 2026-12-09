@@ -10,6 +10,7 @@
     >
     <title>Spokane Firefighters Retirement Planner</title>
     <link rel="stylesheet" href="style.css">
+    <script src="settings.js" defer></script>
     <script src="app.js" defer></script>
   </head>
   <body>
@@ -177,9 +178,9 @@
           <h2 id="how-title">How this estimate works</h2>
           <p>Pension multiplier by service year:</p>
           <ul class="rate-list">
-            <li><span>Service years 1–14</span><strong>2% each</strong></li>
-            <li><span>Service years 15–24</span><strong>2.5% each</strong></li>
-            <li><span>Service year 25 onward</span><strong>2% each</strong></li>
+            <li><span>Service years <span data-constant="years-before-bonus"></span></span><strong><span data-constant="base-rate"></span> each</strong></li>
+            <li><span>Service years <span data-constant="bonus-years"></span></span><strong><span data-constant="bonus-total-rate"></span> each</strong></li>
+            <li><span>Service year <span data-constant="years-after-bonus"></span> onward</span><strong><span data-constant="base-rate"></span> each</strong></li>
           </ul>
           <div class="formula">
             <span class="formula-label">MONTHLY PENSION</span>
@@ -187,7 +188,7 @@
           </div>
           <div id="early-reduction-note" class="early-reduction-note" hidden>
             <span class="formula-label">EARLY RETIREMENT REDUCTION</span>
-            <p>Early pensions are reduced by 9% at age 50, 6% at 51, or 3% at 52.</p>
+            <p>Early pensions are reduced by <span data-constant="early-reductions"></span>.</p>
           </div>
           <div id="deferred-note" class="deferred-note" hidden>
             <span class="formula-label">IF NOT ELIGIBLE YET</span>
