@@ -215,15 +215,15 @@
         <form id="savings-form">
           <div class="savings-fields">
             <div class="field">
-              <label for="current-457-balance">Current account balance</label>
+              <label for="traditional-balance">Traditional balance</label>
               <div class="input-wrap input-wrap-money">
                 <span class="input-prefix" aria-hidden="true">$</span>
                 <input
-                  id="current-457-balance"
-                  name="currentBalance"
+                  id="traditional-balance"
+                  name="traditional-balance"
                   type="number"
                   min="0"
-                  step="100"
+                  step="0.01"
                   placeholder="e.g. 80,000"
                   required
                   inputmode="decimal"
@@ -232,12 +232,30 @@
             </div>
 
             <div class="field">
-              <label for="biweekly-457-contribution">Your contribution per paycheck</label>
+              <label for="roth-balance">Roth balance</label>
               <div class="input-wrap input-wrap-money">
                 <span class="input-prefix" aria-hidden="true">$</span>
                 <input
-                  id="biweekly-457-contribution"
-                  name="biweeklyContribution"
+                  id="roth-balance"
+                  name="roth-balance"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="e.g. 20,000"
+                  value="0"
+                  required
+                  inputmode="decimal"
+                >
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="traditional-contribution">Traditional per paycheck</label>
+              <div class="input-wrap input-wrap-money">
+                <span class="input-prefix" aria-hidden="true">$</span>
+                <input
+                  id="traditional-contribution"
+                  name="traditional-contribution"
                   type="number"
                   min="0"
                   step="0.01"
@@ -247,6 +265,59 @@
                 >
                 <span class="input-suffix">every 2 weeks</span>
               </div>
+            </div>
+
+            <div class="field">
+              <label for="roth-contribution">Roth per paycheck</label>
+              <div class="input-wrap input-wrap-money">
+                <span class="input-prefix" aria-hidden="true">$</span>
+                <input
+                  id="roth-contribution"
+                  name="roth-contribution"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="e.g. 100"
+                  value="0"
+                  required
+                  inputmode="decimal"
+                >
+                <span class="input-suffix">every 2 weeks</span>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="traditional-past">Past Traditional contributions (optional)</label>
+              <div class="input-wrap input-wrap-money">
+                <span class="input-prefix" aria-hidden="true">$</span>
+                <input
+                  id="traditional-past"
+                  name="traditional-past"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="e.g. 50,000"
+                  inputmode="decimal"
+                >
+              </div>
+              <p class="field-hint">Leave blank if you don’t know.</p>
+            </div>
+
+            <div class="field">
+              <label for="roth-past">Past Roth contributions (optional)</label>
+              <div class="input-wrap input-wrap-money">
+                <span class="input-prefix" aria-hidden="true">$</span>
+                <input
+                  id="roth-past"
+                  name="roth-past"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="e.g. 12,000"
+                  inputmode="decimal"
+                >
+              </div>
+              <p class="field-hint">Leave blank if you don’t know.</p>
             </div>
 
             <div class="field">
@@ -269,7 +340,7 @@
           </div>
 
           <p class="savings-limit-note">
-            The City will match your contribution up to <span data-constant="city-match"></span> per paycheck. Your maximum contribution is
+            The City will match your contribution up to <span data-constant="city-match"></span> per paycheck, assumed to go into Traditional. Your maximum Traditional and Roth contribution combined is
             <span id="savings-maximum-contribution" aria-live="polite"></span> per paycheck.
           </p>
 
@@ -288,6 +359,20 @@
           <p id="savings-amount" class="monthly-benefit" aria-live="polite"></p>
           <p id="savings-amount-caption" class="annual-benefit"></p>
           <div class="result-divider"></div>
+          <div class="account-table-wrap">
+            <table class="projection-table account-table">
+              <caption>Where your balance comes from, in today’s dollars</caption>
+              <thead>
+                <tr>
+                  <th scope="col"></th>
+                  <th scope="col">Traditional</th>
+                  <th scope="col">Roth</th>
+                  <th scope="col">Total</th>
+                </tr>
+              </thead>
+              <tbody id="savings-account-rows"></tbody>
+            </table>
+          </div>
           <dl class="breakdown savings-breakdown">
             <div>
               <dt>Years to planned retirement</dt>
@@ -340,7 +425,7 @@
             <p class="step-label">RETIREMENT INCOME PLAN</p>
             <h2 id="retirement-title">Will your savings support your income goal?</h2>
             <p class="retirement-intro">
-              Estimate yearly income from your pension and Traditional 457(b).
+              Estimate yearly income from your pension and 457(b).
             </p>
           </div>
           <span class="heading-icon" aria-hidden="true">03</span>
@@ -434,7 +519,8 @@
           </div>
           <ul class="projection-legend" aria-label="Income sources">
             <li><span class="legend-swatch pension-swatch"></span>LEOFF 2 pension</li>
-            <li><span class="legend-swatch savings-swatch"></span>457(b) withdrawal</li>
+            <li><span class="legend-swatch traditional-swatch"></span>Traditional 457(b)</li>
+            <li><span class="legend-swatch roth-swatch"></span>Roth 457(b)</li>
           </ul>
           <div class="balance-chart-panel">
             <h4 id="balance-chart-title">457(b) balance remaining</h4>
@@ -466,7 +552,8 @@
           </div>
           <p class="retirement-disclaimer">
             Planning estimate only. Uses <span data-constant="tax-year"></span> federal tax brackets and the standard deduction in today’s dollars.
-            Assumes pension and Traditional 457(b) withdrawals are taxable, and that pension income keeps pace
+            Withdraws Traditional money first, then Roth. Pension and Traditional withdrawals are taxed. Roth withdrawals
+            are tax-free from age 60 (at least five years from today); before that, the growth portion is taxed. Assumes pension income keeps pace
             with inflation after payments begin. It excludes state and local taxes, other household income,
             Social Security, credits, and special deductions. Married filing jointly does not include a spouse’s income.
           </p>

@@ -292,9 +292,14 @@ h1 {
   background: #477a60;
 }
 
-.savings-swatch,
-.income-bar-savings {
+.traditional-swatch,
+.income-bar-traditional {
   background: #d3a75d;
+}
+
+.roth-swatch,
+.income-bar-roth {
+  background: #5b7fa6;
 }
 
 .balance-chart-panel {
@@ -397,7 +402,8 @@ h1 {
 }
 
 .income-bar-pension,
-.income-bar-savings {
+.income-bar-traditional,
+.income-bar-roth {
   height: 100%;
 }
 
@@ -439,7 +445,7 @@ h1 {
 
 .savings-fields {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 17px;
 }
 
@@ -988,4 +994,35 @@ h1 {
   background: #fff7e6;
   color: #6d4c0f;
   font-size: 12px;
+}
+
+.account-table-wrap {
+  margin-bottom: 16px;
+  overflow-x: auto;
+}
+
+.account-table {
+  min-width: 0;
+}
+
+.account-table caption {
+  padding-bottom: 6px;
+  color: #53645d;
+  font-weight: 700;
+  text-align: left;
+}
+
+.account-table tbody th {
+  text-align: left;
+  white-space: normal;
+}
+
+.account-table th,
+.account-table td {
+  padding: 8px 6px;
+}
+
+.balance-split {
+  color: #7d8983;
+  font-size: 9px;
 }
