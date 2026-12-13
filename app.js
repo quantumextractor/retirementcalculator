@@ -13,6 +13,7 @@ const {
   bonusFirstServiceYear,
   bonusLastServiceYear,
   earlyRetirementReductions,
+  benefitIndexing,
   taxTableYear,
   federalTaxTables,
 } = settings;
@@ -171,6 +172,10 @@ function getDeferredCollectionAge(serviceYears) {
   return serviceYears >= 20 ? 50 : 53;
 }
 
+function isBenefitIndexed(serviceYears) {
+  return serviceYears >= benefitIndexing.minServiceYears;
+}
+
 function getPensionEstimate(hireAge, currentAge, plannedAge, fas) {
   const plannedYear = currentYear + plannedAge - currentAge;
   const serviceYears = plannedAge - hireAge;
@@ -189,6 +194,7 @@ function getPensionEstimate(hireAge, currentAge, plannedAge, fas) {
     ? currentYear + collectionAge - currentAge
     : null;
   const inflationYears = deferred ? collectionAge - plannedAge : 0;
+  const indexed = deferred && isBenefitIndexed(serviceYears);
   const reductionAge = deferred ? collectionAge : plannedAge;
   const reductionRate =
     (directRetirementType === "Early" || deferred)
@@ -201,7 +207,9 @@ function getPensionEstimate(hireAge, currentAge, plannedAge, fas) {
     fas * multiplier * (1 - reductionRate);
   const annualBenefit = eligible
     ? deferred
-      ? annualBenefitBeforeInflation / (1 + inflationRate) ** inflationYears
+      ? annualBenefitBeforeInflation
+        * ((indexed ? 1 + benefitIndexing.annualIncrease : 1) / (1 + inflationRate))
+          ** inflationYears
       : annualBenefitBeforeInflation
     : 0;
 
@@ -210,6 +218,7 @@ function getPensionEstimate(hireAge, currentAge, plannedAge, fas) {
     serviceYears,
     directRetirementType,
     deferred,
+    indexed,
     eligible,
     collectionAge,
     collectionYear,
@@ -705,8 +714,12 @@ function updateSidebar() {
     ? ` A ${reductionRate * 100}% early-retirement reduction applies.`
     : "";
   const inflationYears = collectionAge - plannedAge;
+  const years = `${inflationYears} year${inflationYears === 1 ? "" : "s"}`;
+  const indexText = isBenefitIndexed(serviceYears)
+    ? ` With ${benefitIndexing.minServiceYears}+ years of service, benefit indexing raises the benefit ${toPercent(benefitIndexing.annualIncrease)} a year for ${years}, offsetting ${inflationLabel} inflation.`
+    : ` Buying power reflects ${inflationLabel} annual inflation for ${years}.`;
   deferredNoteText.textContent =
-    `Not eligible at age ${plannedAge}. Payments start at age ${collectionAge}.${reductionText} Buying power reflects ${inflationLabel} annual inflation for ${inflationYears} year${inflationYears === 1 ? "" : "s"}. The first full year without COLA is not included.`;
+    `Not eligible at age ${plannedAge}. Payments start at age ${collectionAge}.${reductionText}${indexText} The first full year without COLA is not included.`;
 }
 
 function updateAgeValidation() {
@@ -763,6 +776,7 @@ form.addEventListener("submit", (event) => {
     serviceYears,
     directRetirementType,
     deferred,
+    indexed,
     eligible,
     collectionAge,
     collectionYear,
@@ -792,7 +806,9 @@ form.addEventListener("submit", (event) => {
     statusClass = reductionRate ? "is-early" : "is-deferred";
     statusTitle = `Not yet eligible at age ${plannedAge}`;
     statusDescription = inflationYears
-      ? `With ${serviceYears} years of service, the estimate defers payments until age ${collectionAge}. Purchasing power is adjusted for ${inflationLabel} annual inflation over ${inflationYears} year${inflationYears === 1 ? "" : "s"} before collection.`
+      ? `With ${serviceYears} years of service, the estimate defers payments until age ${collectionAge}. ${indexed
+        ? `Benefit indexing adds ${toPercent(benefitIndexing.annualIncrease)} a year, and purchasing power is adjusted for ${inflationLabel} annual inflation`
+        : `Purchasing power is adjusted for ${inflationLabel} annual inflation`} over ${inflationYears} year${inflationYears === 1 ? "" : "s"} before collection.`
       : `With ${serviceYears} years of service, the estimate assumes payments begin at age ${collectionAge}.`;
   } else {
     statusTitle = "Not eligible";
@@ -839,7 +855,7 @@ form.addEventListener("submit", (event) => {
   document.querySelector("#inflation-details").hidden =
     !deferred || !eligible;
   document.querySelector("#inflation-details-value").textContent = deferred
-    ? `${inflationLabel} annually for ${inflationYears} year${inflationYears === 1 ? "" : "s"}`
+    ? `${inflationLabel} annually for ${inflationYears} year${inflationYears === 1 ? "" : "s"}${indexed ? `, offset by ${toPercent(benefitIndexing.annualIncrease)} benefit indexing` : ""}`
     : "";
   document.querySelector("#benefit-multiplier").textContent =
     `${(multiplier * 100).toFixed(1)}%`;

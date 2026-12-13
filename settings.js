@@ -35,6 +35,11 @@ const settings = {
   bonusLastServiceYear: 25,
   earlyRetirementReductions: { 50: 0.09, 51: 0.06, 52: 0.03 }, // by age
 
+  // Benefit indexing: a member who leaves with at least minServiceYears and
+  // defers the pension has the benefit raised by annualIncrease each year
+  // between leaving service and the first payment.
+  benefitIndexing: { minServiceYears: 20, annualIncrease: 0.03 },
+
   // Federal income tax. Each ceiling is the top of that bracket in taxable
   // income. Infinity marks the highest bracket.
   taxTableYear: 2026,

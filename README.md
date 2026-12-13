@@ -21,7 +21,7 @@ The initial multiplier applies 2% to each service year, with an additional 0.5% 
 
 Early retirement has a 9% reduction at age 50, 6% at age 51, and 3% at age 52. These reductions apply both to direct early retirement and deferred collection at the corresponding ages.
 
-For deferred benefits, the app estimates purchasing power at collection by applying a fixed 3% annual inflation assumption to the period from separation to collection. This does not include the first full year without a COLA or project COLAs after collection. FAS is used in today's dollars, and future salary growth is not projected. This is a preliminary planning estimate, not an official LEOFF 2 benefit quote; it uses whole-year ages and does not yet account for additional plan rules or adjustments.
+For deferred benefits, the app estimates purchasing power at collection by applying a fixed 3% annual inflation assumption to the period from separation to collection. With at least 20 years of service at separation, benefit indexing raises the deferred benefit 3% a year until collection (set in `settings.js`), which offsets the inflation assumption; with fewer years the benefit is not indexed and loses buying power. This does not include the first full year without a COLA or project COLAs after collection. FAS is used in today's dollars, and future salary growth is not projected. This is a preliminary planning estimate, not an official LEOFF 2 benefit quote; it uses whole-year ages and does not yet account for additional plan rules or adjustments.
 
 ## 457(b) balance projection
 
